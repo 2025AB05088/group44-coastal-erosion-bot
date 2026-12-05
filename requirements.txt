@@ -1,10 +1,7 @@
-# Core (CPU only: laptop or Prayogshala)
+# Runs on CPU (laptop or Prayogshala). Python 3.10+.
 streamlit>=1.38
-pandas>=2.2
-numpy>=1.26
-dateparser>=1.2
 python-dotenv>=1.0
-pydantic>=2.7
 pytest>=8.0
+tzdata>=2024.1   # time-zone database for Windows and slim Linux images
 
-# Optional LLM fallback via API: M2 adds the chosen provider's SDK here (one line).
+# Optional LLM fallback via API (not used in Phase I): google-genai (Gemini) would be added here.
