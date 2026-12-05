@@ -1,4 +1,6 @@
-"""Owner: M3. Database and tide-tool tests."""
+"""Owner: M3. Database, seed and tide-tool tests."""
+from datetime import datetime, timedelta, timezone
+
 from src import db
 from src.schemas import Status
 from src.tide import get_tide
@@ -11,9 +13,63 @@ def test_schema_creates_all_tables():
     assert {"stations", "tide_readings", "observations", "field_reports", "audit_log"} <= tables
 
 
-def test_tide_returns_a_status():
-    assert get_tide("CE-99", "2026-11-28T10:40:00+05:30")["status"] in set(Status)
+def test_seed_is_complete(seeded_db):
+    conn = db.connect()
+    assert conn.execute("SELECT COUNT(*) FROM stations").fetchone()[0] == 6
+    assert conn.execute("SELECT COUNT(*) FROM tide_readings WHERE station_id = 'CE-05'").fetchone()[0] == 0
+    labels = {r[0] for r in conn.execute("SELECT DISTINCT seed_label FROM observations")}
+    assert labels == {"GOOD", "RANGE", "TIDE_WINDOW", "DUPLICATE", "JUMP"}
 
 
-# TODO(M3): interpolation between two readings, rising/falling trend,
-#           FAILED for an unknown station or missing readings (negative test).
+def test_tide_interpolates_between_readings(seeded_db):
+    conn = db.connect()
+    r0, r1 = conn.execute("SELECT observed_at, tide_m FROM tide_readings WHERE station_id = 'CE-01' "
+                          "ORDER BY observed_at LIMIT 2 OFFSET 100").fetchall()
+    midpoint = datetime.fromisoformat(r0["observed_at"]) + timedelta(minutes=7, seconds=30)
+    result = get_tide("CE-01", midpoint.isoformat())
+    assert result["status"] == Status.SUCCESS
+    assert abs(result["tide_m"] - (r0["tide_m"] + r1["tide_m"]) / 2) < 0.01
+    assert result["trend"] == ("rising" if r1["tide_m"] > r0["tide_m"] else "falling")
+
+
+def test_tide_accepts_local_time(seeded_db):
+    utc = datetime.now(timezone.utc).replace(second=0, microsecond=0) - timedelta(hours=3)
+    ist = utc.astimezone(timezone(timedelta(hours=5, minutes=30)))
+    assert get_tide("CE-02", utc.isoformat())["tide_m"] == get_tide("CE-02", ist.isoformat())["tide_m"]
+
+
+def test_tide_fails_for_unknown_station(seeded_db):
+    result = get_tide("CE-99", datetime.now(timezone.utc).isoformat())
+    assert result["status"] == Status.FAILED and "unknown station" in result["reason"]
+
+
+def test_tide_fails_when_gauge_offline(seeded_db):
+    result = get_tide("CE-05", datetime.now(timezone.utc).isoformat())
+    assert result["status"] == Status.FAILED and "offline" in result["reason"]
+
+
+def test_tide_fails_outside_data_window(seeded_db):
+    result = get_tide("CE-01", (datetime.now(timezone.utc) - timedelta(days=90)).isoformat())
+    assert result["status"] == Status.FAILED
+
+
+def test_save_and_read_back_with_audit(seeded_db):
+    obs = {"station": "CE-01", "time": "2026-11-28T10:40:00+05:30", "type": "shoreline", "value_m": 40.2}
+    saved = db.save_observation(obs, {"tide_m": 0.4}, [], "s1")
+    assert saved["status"] == Status.SUCCESS
+    row = db.get_observation(saved["id"])
+    assert row["time"] == "2026-11-28T05:10:00+00:00" and row["status"] == "CLEAN"
+    audit = db.connect().execute("SELECT status FROM audit_log WHERE action = 'save_observation'").fetchone()
+    assert audit["status"] == "SUCCESS"
+
+
+def test_save_unknown_station_fails_gracefully(seeded_db):
+    obs = {"station": "CE-99", "time": "2026-11-28T10:40:00+05:30", "type": "shoreline", "value_m": 40.2}
+    saved = db.save_observation(obs, {}, [], "s1")
+    assert saved["status"] == Status.FAILED and "database error" in saved["reason"]
+
+
+def test_resolve_needs_open_flags(seeded_db):
+    obs = {"station": "CE-01", "time": "2026-11-28T10:40:00+05:30", "type": "shoreline", "value_m": 40.2}
+    clean = db.save_observation(obs, {}, [], "s1")
+    assert db.resolve_observation(clean["id"], "why")["status"] == Status.FAILED
