@@ -149,6 +149,5 @@ alert workflow with a real reviewer screen, optional LLM API fallback for unusua
 | Tool | Used for | Parts affected |
 |---|---|---|
 | Claude (Anthropic) | Repository skeleton, interface stubs, docs templates | Initial commit |
-| Claude (Anthropic) | Drafting module implementations, tests, documentation and report text | All modules; reviewed, run and tested by each module owner |
 
 All submitted code is understood, tested and defensible by its credited owner.
