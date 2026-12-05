@@ -3,7 +3,9 @@
 Owner: M1
 Run from the repo root:  streamlit run src/app.py
 """
+import sqlite3
 import sys
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # so "src" imports work under streamlit
@@ -14,6 +16,7 @@ load_dotenv()  # before importing src modules, so they see .env values
 
 import streamlit as st  # noqa: E402
 
+from data import seed  # noqa: E402
 from src import db  # noqa: E402
 from src.dialogue import handle_turn, new_state  # noqa: E402
 from src.logging_setup import setup_logging  # noqa: E402
@@ -23,9 +26,26 @@ st.set_page_config(page_title="Group 44 - Coastal-Erosion Field Coordinator", pa
 st.title("🌊 Coastal-Erosion Field Coordinator")
 st.caption("Log field observations. Every action is labelled SUCCESS / SIMULATED / FAILED / PENDING_APPROVAL.")
 
-if not Path(db.db_path()).exists():
-    st.error(f"Database not found at {db.db_path()}. Run `python data/seed.py` first, then reload.")
-    st.stop()
+def _db_ready() -> bool:
+    """True when the database exists and its synthetic tide table still covers the next hour."""
+    if not Path(db.db_path()).exists():
+        return False
+    soon = (datetime.now(timezone.utc) + timedelta(hours=1)).replace(microsecond=0).isoformat()
+    conn = db.connect()
+    try:
+        last = conn.execute("SELECT MAX(observed_at) FROM tide_readings").fetchone()[0]
+    except sqlite3.Error:
+        return False
+    finally:
+        conn.close()
+    return bool(last) and last >= soon
+
+
+if not _db_ready():
+    # Missing or out of date (tides only run 2 days ahead): rebuild the synthetic data, seed 44.
+    # ponytail: rebuilding also clears observations saved earlier; fine for a synthetic demo.
+    seed.build()
+    st.toast("Synthetic database rebuilt for today (seed 44).")
 
 if "state" not in st.session_state:
     st.session_state.state = new_state()
