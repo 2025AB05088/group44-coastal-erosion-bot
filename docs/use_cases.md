@@ -1,14 +1,15 @@
 # Use Cases (D1)
 
+**Target users:** field surveyors, field supervisors/reviewers, coastal-research data managers.
+**Boundaries:** synthetic data only; no real sensors, no real notifications (supervisor alert is SIMULATED).
+
 | # | Use case | Example user input | Expected behaviour | Expected output | Success criteria |
 |---|---|---|---|---|---|
-| UC1 | Log a complete observation | "CE-02 cliff top 18.3 m at 07:15 today" | Parse all fields, fetch tide, validate, save | Confirmation with tide context, `[SUCCESS]` | Row saved with correct fields and tide_m |
-| UC2 | Missing info → clarify (multi-turn) | "Shoreline 40.1 m" → bot asks → "CE-01, 6:50am" | Ask only for missing slots, remember the value | Saved after the 2nd turn | No slot asked twice; correct record |
-| UC3 | Tide-window violation | "CE-03 shoreline 42.7 m at 10:40" (high tide) | Fetch tide, raise `TIDE_WINDOW` flag | `[SUCCESS]` save with ⚠ flag and options | Flag raised; not counted as clean |
-| UC4 | Inconsistent measurement | Cliff 18.3 m yesterday → "25.0 m" today, or "4270 cm" | Plausibility / unit flag, ask to confirm or correct | ⚠ flag + correction stored with audit trail | Flag raised; correction logged |
-| UC5 | Submit field report | "Submit today's report" | Accept if all clean, else hold for approval | `[SUCCESS] ACCEPTED` or `[PENDING_APPROVAL]` with open flags | Never ACCEPTED while flags are open |
-| UC6 (neg.) | Unknown station / tide unavailable | "What did CE-99 record last week?" | Graceful message, no crash | `[FAILED]` with reason, conversation continues | No crash, no false success |
+| UC1 | Log a complete observation | "CE-02 cliff top 18.3 m at 07:15 yesterday" | Parse all fields, look up tide, validate, save | `[SUCCESS] Saved observation #n as CLEAN`, tide line | Row saved with value in metres and tide_m |
+| UC2 | Missing info, clarify over several turns | "Shoreline 40.1 m" → "CE-01" → "yesterday 09:10" | Ask one question per missing slot, keep what was given | Saved after the 3rd turn | No slot asked twice; correct record |
+| UC3 | Tide-window violation, then report | Shoreline at high tide → "submit report" → "note: ..." → "submit report" | `TIDE_WINDOW` flag; report held; note resolves flag | `[PENDING_APPROVAL]` + `[SIMULATED]` notice, then `ACCEPTED` | Never ACCEPTED while a flag is open |
+| UC4 | Inconsistent measurement and correction | "CE-06 cliff top 1180 m yesterday 10:00" → "correct it to 11.8 m" | `RANGE` (cm typed as m) and `JUMP` flags; correction re-validated | Corrected, clean; old value in audit log | Flags raised; correction audited |
+| UC5 | Submit a clean field report | "CE-04 beach elevation 150 cm ..." → "submit today's report" | 150 cm converted to 1.50 m; report accepted | `[SUCCESS] Field report #n ACCEPTED` | Report row with status ACCEPTED |
+| UC6 (neg.) | Unknown station, gibberish, tide unavailable | "What did CE-99 record last week?", "asdf ###", CE-05 reading | Honest failure or clarification, no crash | `[FAILED]` with reason; `TIDE_UNAVAILABLE` flag | No crash, no false SUCCESS |
 
-**Target users:** field surveyors, field supervisors/reviewers, coastal-research data managers.
-
-**Boundaries:** synthetic data only; no real sensors, notifications or external actions in Phase I.
+Transcripts of every use case: `python -m src.demo` → `evidence/transcripts/UC1.txt` … `UC6.txt`.
