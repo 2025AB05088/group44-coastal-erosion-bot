@@ -1,11 +1,12 @@
-"""Shared types used by every module. Change only after the whole team agrees."""
+"""Shared types for every module. Agree on changes with the whole team first."""
+
 import os
 from datetime import datetime, timezone
 from zoneinfo import ZoneInfo
 
 try:
     from enum import StrEnum
-except ImportError:  # Python 3.10 (StrEnum arrived in 3.11)
+except ImportError:  # Python 3.10 needs this fallback because StrEnum arrived in 3.11.
     from enum import Enum
 
     class StrEnum(str, Enum):
@@ -14,26 +15,34 @@ except ImportError:  # Python 3.10 (StrEnum arrived in 3.11)
 
 
 class Status(StrEnum):
-    """Outcome of every tool/back-end action. The bot must never report SUCCESS unless it really happened."""
+    """Record each tool or backend outcome. Use SUCCESS only when the action happened."""
+
     SUCCESS = "SUCCESS"
     SIMULATED = "SIMULATED"
     FAILED = "FAILED"
     PENDING_APPROVAL = "PENDING_APPROVAL"
 
 
-# Slots needed before an observation can be validated and saved.
+# An observation needs these fields before it can be validated and saved.
 REQUIRED_SLOTS = ("station", "time", "type", "value", "unit")
 
 # Intents the NLU module may return.
-INTENTS = ("log_observation", "query_history", "submit_report", "correct_value",
-           "resolve_flag", "help", "unknown")
+INTENTS = (
+    "log_observation",
+    "query_history",
+    "submit_report",
+    "correct_value",
+    "resolve_flag",
+    "help",
+    "unknown",
+)
 
 # Measurement types the team surveys. All values are stored in metres.
 MEASURE_TYPES = ("shoreline", "cliff_top", "beach_elevation")
 
 
 def local_tz() -> ZoneInfo:
-    """Time zone used to read and display field times (TIMEZONE in .env)."""
+    """Use TIMEZONE (set in .env) to interpret and display field times."""
     return ZoneInfo(os.getenv("TIMEZONE", "Asia/Kolkata"))
 
 

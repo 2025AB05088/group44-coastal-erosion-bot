@@ -1,10 +1,11 @@
-"""Language understanding: intent detection + entity extraction + normalisation.
+"""Recognise the user's intent and extract and normalise measurement details.
 
-Owner: M2
-Approach: deterministic rules/regex (testable, no network, no GPU). Times are read in the
-team's local time zone (TIMEZONE in .env) and returned as ISO 8601 with offset.
-An LLM API fallback is optional (LLM_ENABLED in .env) and is not used in Phase I.
+The parser uses deterministic rules and regular expressions that can be tested
+without a network connection or GPU. It reads times in the team's local time
+zone (TIMEZONE in .env) and returns ISO 8601 timestamps with an offset.
+Phase I runs with the optional LLM API fallback (LLM_ENABLED in .env) disabled.
 """
+
 import re
 from datetime import datetime, timedelta
 
@@ -22,10 +23,14 @@ TIME_12_RE = re.compile(r"\b(1[0-2]|0?[1-9])\s*(am|pm)\b")
 ISO_DATE_RE = re.compile(r"\b(\d{4})-(\d{2})-(\d{2})\b")
 DMY_DATE_RE = re.compile(r"\b(\d{1,2})/(\d{1,2})/(\d{4})\b")
 NOW_RE = re.compile(r"\b(just now|right now|now)\b")
-TARGET_RE = re.compile(r"#\s*(\d+)")  # "discard #12" -> observation 12
+TARGET_RE = re.compile(r"#\s*(\d+)")  # "discard #12" refers to observation 12.
 
-TYPE_PATTERNS = (  # checked in this order
-    ("beach_elevation", re.compile(r"\bbeach\s*(?:elevation|level|height|profile)\b|\bsand\s*level\b|\belevation\b")),
+# Check the measurement types in this order.
+TYPE_PATTERNS = (
+    (
+        "beach_elevation",
+        re.compile(r"\bbeach\s*(?:elevation|level|height|profile)\b|\bsand\s*level\b|\belevation\b"),
+    ),
     ("cliff_top", re.compile(r"\bcliff")),
     ("shoreline", re.compile(r"\bshore\s*line\b|\bshoreline\b|\bwater\s*line\b|\bshore\b")),
 )
@@ -58,7 +63,7 @@ def _date(t: str, today):
     try:
         if m := ISO_DATE_RE.search(t):
             return datetime(int(m[1]), int(m[2]), int(m[3])).date()
-        if m := DMY_DATE_RE.search(t):  # Indian style: day/month/year
+        if m := DMY_DATE_RE.search(t):  # Indian dates put the day before the month.
             return datetime(int(m[3]), int(m[2]), int(m[1])).date()
     except ValueError:
         return None
@@ -80,7 +85,7 @@ def _clock(t: str) -> tuple[int, int] | None:
 
 
 def _time(t: str, context: dict) -> tuple[str | None, str | None]:
-    """Returns (time_iso, date_only_iso). date_only is set when a date came without a clock time."""
+    """Return the timestamp in the first slot, or a date on its own in the second."""
     tz = local_tz()
     now_local = (context.get("now") or now_utc()).astimezone(tz)
     if NOW_RE.search(t):
@@ -89,7 +94,8 @@ def _time(t: str, context: dict) -> tuple[str | None, str | None]:
     clock = _clock(t)
     if clock is None:
         return None, day.isoformat() if day else None
-    if day is None:  # "10:40" alone: use a date given earlier in the conversation, else today
+    if day is None:
+        # For a time like "10:40", use the date given earlier or default to today.
         pending = context.get("pending_date")
         day = datetime.fromisoformat(pending).date() if pending else now_local.date()
     dt = datetime(day.year, day.month, day.day, clock[0], clock[1], tzinfo=tz)
@@ -97,7 +103,7 @@ def _time(t: str, context: dict) -> tuple[str | None, str | None]:
 
 
 def _one(options: list, slot: str, ambiguous: dict):
-    """Single distinct option -> it; several -> None and record the ambiguity."""
+    """Return the only distinct option. If several were found, record them and return None."""
     distinct = list(dict.fromkeys(options))
     if len(distinct) > 1:
         ambiguous[slot] = distinct
@@ -113,9 +119,11 @@ def parse(text: str, context: dict) -> dict:
         {"intent": "log_observation", "station": "CE-03", "time": "2026-11-28T10:40:00+05:30",
          "type": "shoreline", "value": 42.7, "unit": "m", "missing": [], ...}
 
-    `context` is the dialogue state, so short answers like "CE-01" or "cm" can fill the slot the bot asked
-    for. Values keep the unit the user typed; dialogue converts to metres. Fields not found are None and
-    listed in "missing". Conflicting mentions (two stations, two values) go to "ambiguous".
+    The dialogue state in `context` lets short replies like "CE-01" or "cm"
+    fill the slot the bot asked for. The parser keeps the measurement in the
+    user's unit, and the dialogue converts it to metres. Missing fields are None
+    and appear in "missing". Conflicting mentions, such as two stations or two
+    values, go in "ambiguous".
     """
     target = int(m[1]) if (m := TARGET_RE.search(text)) else None
     text = TARGET_RE.sub(" ", text)
@@ -128,7 +136,7 @@ def parse(text: str, context: dict) -> dict:
     pair = _one(_values(t), "value", ambiguous)
     value, unit = pair if pair else (None, None)
     if value is None and "value" not in ambiguous and awaiting == "value" and (m := BARE_NUMBER_RE.match(t)):
-        value = float(m[1])  # bot asked for the value; unit asked next
+        value = float(m[1])  # The bot asked for the value and will ask for the unit next.
     if unit is None and awaiting == "unit":
         unit = normalise_unit(t)
     time_iso, date_only = _time(t, context)
@@ -140,7 +148,8 @@ def parse(text: str, context: dict) -> dict:
     if DISCARD_RE.search(t):
         intent, action = "resolve_flag", "discard"
     elif (m := NOTE_RE.match(text.strip())) and not has_slot:
-        intent, action, note = "resolve_flag", "note", m[1].strip()  # keeps the user's casing
+        # Read the note from the original text to keep the user's capitalisation.
+        intent, action, note = "resolve_flag", "note", m[1].strip()
     elif SUBMIT_RE.search(t):
         intent = "submit_report"
     elif CORRECT_RE.search(t) and value is not None:
@@ -160,7 +169,7 @@ def parse(text: str, context: dict) -> dict:
         "missing": [s for s in REQUIRED_SLOTS if out[s] is None],
         "date": date_only,
         "ambiguous": ambiguous,
-        "target_id": target,  # observation number the user referred to, e.g. "#12"
-        "action": action,  # resolve_flag only: "discard" | "note"
+        "target_id": target,  # The observation number the user gave, such as "#12".
+        "action": action,  # Only set for resolve_flag, to "discard" or "note".
         "note": note,
     }
