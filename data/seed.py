@@ -1,13 +1,9 @@
 """Create the SQLite database and fill it with SYNTHETIC data (no real or personal data).
 
-Owner: M3
-Run from the repo root:  python data/seed.py
-Re-run every Prayogshala session: the lab machine is wiped when it stops.
-
 Tides: semi-diurnal sine wave (period 12.42 h, mean 1.2 m, amplitude 1.5 m) + small noise, every 15 min,
 from 30 days ago to 2 days ahead, so "today" and "yesterday" always have tide data.
 Observations: a short clean history per station plus deliberately BAD records (labelled in seed_label)
-that the validation rules must catch: used for M4's flag precision/recall metric.
+that the validation rules must catch
 """
 import json
 import math

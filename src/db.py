@@ -1,6 +1,5 @@
 """SQLite data layer: schema, connection, read/write helpers, audit log.
 
-Owner: M3
 All timestamps are stored as ISO 8601 strings in UTC. All lengths are metres.
 Every write also adds an audit_log row, and every function returns a Status instead of raising.
 """

@@ -1,4 +1,4 @@
-"""Owner: M3. Database, seed and tide-tool tests."""
+"""Database, seed and tide-tool tests."""
 from datetime import datetime, timedelta, timezone
 
 from src import db

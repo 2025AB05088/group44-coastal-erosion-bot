@@ -1,4 +1,4 @@
-"""Shared fixtures: a fresh seeded database per test. Owner: M3."""
+"""Shared fixtures: a fresh seeded database per test."""
 import pytest
 
 from data.seed import build

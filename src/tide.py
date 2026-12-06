@@ -1,6 +1,5 @@
 """Tide-context tool: tide level at a station and time, from the (synthetic) tide table.
 
-Owner: M3
 """
 import sqlite3
 from contextlib import closing
