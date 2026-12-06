@@ -1,7 +1,6 @@
 """Field-report workflow: PENDING_APPROVAL -> ACCEPTED / REJECTED.
 
-Owner: M4
-Hard rule: a report is NEVER accepted while any observation in it has an open flag.
+Hard rule: a report is never accepted while any observation in it has an open flag.
 Supervisor notification is SIMULATED in Phase I (no real message is sent).
 """
 from src import db

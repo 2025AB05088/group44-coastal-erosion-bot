@@ -1,10 +1,4 @@
-# Test Plan & Results (D4)
-
-Run everything with `pytest -v` (69 tests). Each test builds its own temporary synthetic database,
-so results do not depend on `data/coastal.db`. Use-case transcripts: `python -m src.demo`.
-
-> Results below are from a local run (05 Dec 2026). **Re-run on Prayogshala before submission**,
-> save the output as `evidence/logs/pytest_prayogshala.txt` and take a screenshot.
+# Test Plan & Results
 
 ## Scenario, multi-turn, negative and recovery tests
 
@@ -23,8 +17,8 @@ so results do not depend on `data/coastal.db`. Use-case transcripts: `python -m 
 | R1 | Graceful recovery | — | Database raises an exception during save | FAILED, "Nothing was saved", chat continues | As expected | ✅ | `test_R1_database_crash_reports_failed_and_saves_nothing` |
 | R2 | Graceful recovery | — | Database returns "database is locked" | FAILED, no SUCCESS claimed | As expected | ✅ | `test_R2_database_locked_returns_failed_status` |
 
-Module tests: 30 NLU sentences + unit conversion (M2, `test_nlu.py`), schema/seed/tide/DB (M3, `test_data.py`),
-one test per validation rule + report workflow (M4, `test_validation.py`).
+Module tests: 30 NLU sentences + unit conversion `test_nlu.py`, schema/seed/tide/DB `test_data.py`,
+one test per validation rule + report workflow `test_validation.py`.
 
 ## Conversational-quality checklist
 - [x] Handles ambiguous requests (two stations or two values → asks which one)
@@ -47,5 +41,5 @@ one test per validation rule + report workflow (M4, `test_validation.py`).
 - Rules-based NLU: unusual phrasing ("the sea edge sat at forty metres") is not understood; the bot asks for the missing slots instead.
 - Only the last observation (or `#id`) can be corrected; no bulk edits.
 - Supervisor approval is SIMULATED; there is no reviewer screen in Phase I (REJECTED is reserved for Phase II).
-- Tide data is a synthetic sine wave, not real tide predictions; plausibility thresholds are illustrative.
+- Tide data is a synthetic sine wave, not real tide predictions.
 - Single-user SQLite; concurrent writers are not supported.

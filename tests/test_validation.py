@@ -1,4 +1,5 @@
-"""Owner: M4. Validation rules, flag precision/recall on seeded bad records, report workflow."""
+"""Validation rules, flag precision/recall on seeded bad records, report workflow."""
+
 from datetime import datetime, timedelta, timezone
 
 from src import db
