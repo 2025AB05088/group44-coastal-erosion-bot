@@ -1,6 +1,4 @@
 """Normalise length units. We store all measurements in metres.
-
-
 """
 
 # Common ways people say or write each unit.
