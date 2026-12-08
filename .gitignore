@@ -1,6 +1,10 @@
 # Secrets
 .env
 
+# Generated data (rebuild with `python data/seed.py`)
+*.db
+*.sqlite3
+
 # Python
 __pycache__/
 *.pyc
