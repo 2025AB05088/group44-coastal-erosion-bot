@@ -1,4 +1,4 @@
-"""Check what the parser extracts from 30 examples of messy input and tally its accuracy."""
+"""Check what the parser extracts from 30 team-written test sentences and tally its accuracy."""
 from datetime import datetime, timezone
 
 import pytest
