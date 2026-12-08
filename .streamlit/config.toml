@@ -1,0 +1,5 @@
+[theme]
+primaryColor = "#0E7C86"   # coastal teal for buttons, links and focus rings
+
+[client]
+toolbarMode = "minimal"

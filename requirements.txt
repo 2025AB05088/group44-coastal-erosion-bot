@@ -1,5 +1,5 @@
 # Runs on CPU (laptop or Prayogshala). Python 3.10+.
-streamlit>=1.38
+streamlit>=1.50   # markdown status badges, width="stretch"
 python-dotenv>=1.0
 pytest>=8.0
 tzdata>=2024.1   # time-zone database for Windows and slim Linux images

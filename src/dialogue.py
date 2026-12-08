@@ -136,7 +136,7 @@ def _fill_and_save(parsed, state):
     flags = validation.validate(obs, tide_ctx, db.recent_observations(obs["station"], limit=20))
     saved = db.save_observation(obs, tide_ctx, flags, state["session_id"])
     if saved["status"] != Status.SUCCESS:
-        return f"[{Status.FAILED}] Could not save {_describe(obs)}: {saved['reason']}. Nothing was saved; please send it again."
+        return f"[{Status.FAILED}] Could not save {_describe(obs)}: {saved['reason']}. Nothing was saved. Please send it again."
     state["last_obs_id"] = saved["id"]
     kind = "as FLAGGED" if flags else "as CLEAN"
     return (f"[{Status.SUCCESS}] Saved observation #{saved['id']} {kind}: {_describe(obs)}{converted}.\n"
@@ -156,7 +156,7 @@ def _target(parsed, state):
     if obs is None or obs["status"] == "DISCARDED":
         return None, f"[{Status.FAILED}] Observation #{obs_id} was not found."
     if obs["session_id"] != state["session_id"]:
-        return None, f"[{Status.FAILED}] Observation #{obs_id} belongs to another session; I can only change your own."
+        return None, f"[{Status.FAILED}] Observation #{obs_id} belongs to another session. I can only change your own."
     return obs, None
 
 

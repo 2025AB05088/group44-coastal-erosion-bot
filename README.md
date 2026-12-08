@@ -1,11 +1,11 @@
-# 🌊 Coastal-Erosion Observation & Fieldwork Coordinator
+# Coastal-Erosion Observation & Fieldwork Coordinator
 
-**Group 44 · Conversational AI (S1-26_AIMLCZG521) · Assignment 1, Phase I**
+**Group 44: Conversational AI (S1-26_AIMLCZG521), Assignment 1, Phase I**
 
 A conversational assistant for coastal field teams. It takes free-text field notes
-("CE-03 shoreline 42.7 m at 10:40 today"), lines up each observation's **time, station and
-tide context**, asks for anything missing, and **flags inconsistent measurements before a
-field report is accepted**.
+("CE-03 shoreline 42.7 m at 10:40 today"), lines up each observation's time, station and
+tide context, asks for anything missing, and flags inconsistent measurements before a
+field report is accepted.
 
 ---
 
@@ -24,8 +24,8 @@ User → Streamlit UI / CLI → Dialogue manager → NLU → (station check) →
 ```
 Diagrams, interfaces, data model, rules and the technology decision table: [docs/architecture.md](docs/architecture.md).
 
-Every tool/back-end action is labelled **SUCCESS / SIMULATED / FAILED / PENDING_APPROVAL**.
-The bot never reports success unless the operation really succeeded.
+Every tool/back-end action is labelled SUCCESS, SIMULATED, FAILED or PENDING_APPROVAL.
+A database write that fails is shown as FAILED, never as SUCCESS.
 
 ## 3. Repository layout
 ```
@@ -41,11 +41,11 @@ src/
   tide.py           Tide-context lookup tool                            (M3)
   validation.py     Consistency rules engine                            (M4)
   report.py         Field-report accept/hold workflow                   (M4)
-  schemas.py        Shared Status enum, constants, time zone            (all)
+  schemas.py        Shared Status enum, constants, time zone            (M2)
 data/seed.py        Synthetic stations, tides, observations             (M3)
 tests/              pytest suite, one file per owner + shared seeded-DB fixture
-docs/               Architecture, use cases, test plan, video outline
-report/             Group_44_A1_PhaseI_Report (Markdown source + PDF)
+docs/               Architecture, use cases, test plan
+report/             Group_44_A1_PhaseI_Report (Markdown source, PDF added before submission)
 evidence/           Screenshots, transcripts, logs from Prayogshala
 ```
 
@@ -110,7 +110,7 @@ streamlit run src/app.py --server.port 8501 # or python -m src.cli
 git add evidence && git commit -m "Add Prayogshala test evidence" && git push   # BEFORE Stop Lab
 ```
 Use a GitHub fine-grained token as the password when pushing. Never save it in a file.
-`.env` is wiped with the lab, so re-create it each session; it is git-ignored and must never be committed.
+`.env` is wiped with the lab, so re-create it each session. It is git-ignored and must never be committed.
 
 ## 9. Reproducibility
 | Item | Value |
@@ -118,7 +118,7 @@ Use a GitHub fine-grained token as the password when pushing. Never save it in a
 | Python | 3.10+ (record the Prayogshala version from `python --version`) |
 | Libraries | `pip freeze > evidence/logs/pip_freeze.txt` |
 | LLM | None called in Phase I (rules-based NLU). Planned fallback: Google Gemini `gemini-3.5-flash-lite` via API, set in `.env` (`LLM_ENABLED=false`) |
-| Random seed (synthetic data) | 44 (tide noise); tide curve anchored to 2026-01-01 UTC |
+| Random seed (synthetic data) | 44 (tide noise), tide curve anchored to 2026-01-01 UTC |
 | Time zone | `TIMEZONE=Asia/Kolkata` (from `.env`) |
 
 The seed script builds tides from 30 days ago to 2 days ahead of the run date, so "today" and
@@ -126,9 +126,9 @@ The seed script builds tides from 30 days ago to 2 days ahead of the run date, s
 
 ## 10. Limitations
 - Rules-based NLU: unusual phrasing is not understood (the bot asks for missing details instead).
-- Synthetic stations and tides; plausibility thresholds are illustrative, not field-calibrated.
-- Supervisor review is SIMULATED; no reviewer screen or real notifications in Phase I.
-- Single-user SQLite; no authentication.
+- Synthetic stations and tides. Plausibility thresholds are illustrative, not field-calibrated.
+- Supervisor review is SIMULATED. There is no reviewer screen and no real notification in Phase I.
+- Single-user SQLite with no authentication.
 
 ## 11. Team & ownership
 | Member | Module | Files |
@@ -150,4 +150,4 @@ alert workflow with a real reviewer screen, optional LLM API fallback for unusua
 |---|---|---|
 | Claude (Anthropic) | Repository skeleton, interface stubs, docs templates | Initial commit |
 
-All submitted code is understood, tested and defensible by its credited owner.
+Each owner can explain and run their own module.
