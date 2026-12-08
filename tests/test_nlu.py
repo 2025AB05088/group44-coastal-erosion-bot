@@ -1,5 +1,4 @@
 """Check what the parser extracts from 30 examples of messy input and tally its accuracy."""
-
 from datetime import datetime, timezone
 
 import pytest
@@ -11,53 +10,25 @@ from src.units import normalise_unit, to_metres
 NOW = datetime(2026, 11, 28, 4, 30, tzinfo=timezone.utc)  # 28 Nov 2026 10:00 IST
 CTX = {"now": NOW}
 
-# Each case gives the input, extra context, and fields to check.
+# (input, extra context, expected fields). Only the listed fields are checked.
 CASES = [
-    (
-        "CE-03 shoreline 42.7 m at 10:40 today",
-        {},
-        dict(
-            intent="log_observation",
-            station="CE-03",
-            type="shoreline",
-            value=42.7,
-            unit="m",
-            time="2026-11-28T10:40:00+05:30",
-        ),
-    ),
+    ("CE-03 shoreline 42.7 m at 10:40 today", {}, dict(intent="log_observation", station="CE-03", type="shoreline",
+                                                       value=42.7, unit="m", time="2026-11-28T10:40:00+05:30")),
     ("Shoreline 40.1 m", {}, dict(station=None, time=None, type="shoreline", value=40.1, unit="m")),
     ("ce 1, 6:50am", {}, dict(station="CE-01", time="2026-11-28T06:50:00+05:30", value=None)),
-    (
-        "station 2 cliff top 1830 cm yesterday 07:15",
-        {},
-        dict(station="CE-02", type="cliff_top", value=1830.0, unit="cm", time="2026-11-27T07:15:00+05:30"),
-    ),
-    (
-        "CE-04 beach level -0.4 m 27/11/2026 4:05 pm",
-        {},
-        dict(station="CE-04", type="beach_elevation", value=-0.4, unit="m", time="2026-11-27T16:05:00+05:30"),
-    ),
-    (
-        "cliff edge at CE6 is 12.1 metres, measured 2026-11-26 09:00",
-        {},
-        dict(station="CE-06", type="cliff_top", value=12.1, unit="m", time="2026-11-26T09:00:00+05:30"),
-    ),
-    (
-        "waterline 43 meters CE-03 now",
-        {},
-        dict(station="CE-03", type="shoreline", value=43.0, time="2026-11-28T10:00:00+05:30"),
-    ),
+    ("station 2 cliff top 1830 cm yesterday 07:15", {}, dict(station="CE-02", type="cliff_top", value=1830.0,
+                                                             unit="cm", time="2026-11-27T07:15:00+05:30")),
+    ("CE-04 beach level -0.4 m 27/11/2026 4:05 pm", {}, dict(station="CE-04", type="beach_elevation", value=-0.4,
+                                                             unit="m", time="2026-11-27T16:05:00+05:30")),
+    ("cliff edge at CE6 is 12.1 metres, measured 2026-11-26 09:00", {},
+     dict(station="CE-06", type="cliff_top", value=12.1, unit="m", time="2026-11-26T09:00:00+05:30")),
+    ("waterline 43 meters CE-03 now", {}, dict(station="CE-03", type="shoreline", value=43.0,
+                                               time="2026-11-28T10:00:00+05:30")),
     ("CE-01 shoreline 4270cm", {}, dict(value=4270.0, unit="cm", time=None)),
-    (
-        "sand level 150 mm at CE-04 8am",
-        {},
-        dict(type="beach_elevation", value=150.0, unit="mm", time="2026-11-28T08:00:00+05:30"),
-    ),
-    (
-        "CE-02 cliff 60 ft yesterday 5pm",
-        {},
-        dict(type="cliff_top", value=60.0, unit="ft", time="2026-11-27T17:00:00+05:30"),
-    ),
+    ("sand level 150 mm at CE-04 8am", {}, dict(type="beach_elevation", value=150.0, unit="mm",
+                                                time="2026-11-28T08:00:00+05:30")),
+    ("CE-02 cliff 60 ft yesterday 5pm", {}, dict(type="cliff_top", value=60.0, unit="ft",
+                                                 time="2026-11-27T17:00:00+05:30")),
     ("help", {}, dict(intent="help")),
     ("what can you do?", {}, dict(intent="help")),
     ("hello there", {}, dict(intent="help")),
@@ -69,11 +40,8 @@ CASES = [
     ("correct #12 to 18.3 m", {}, dict(intent="correct_value", target_id=12, value=18.3)),
     ("discard", {}, dict(intent="resolve_flag", action="discard")),
     ("discard #7", {}, dict(intent="resolve_flag", action="discard", target_id=7)),
-    (
-        "note: Marker moved after the storm",
-        {},
-        dict(intent="resolve_flag", action="note", note="Marker moved after the storm"),
-    ),
+    ("note: Marker moved after the storm", {}, dict(intent="resolve_flag", action="note",
+                                                    note="Marker moved after the storm")),
     ("asdf ###", {}, dict(intent="unknown", station=None, value=None)),
     ("CE-01 or CE-02 shoreline 40 m", {}, dict(station=None, ambiguous={"station": ["CE-01", "CE-02"]})),
     ("CE-03 shoreline 42.7 m or 43 m", {}, dict(value=None, intent="log_observation")),
@@ -93,7 +61,7 @@ def test_extraction_case(text, extra, expected):
 
 
 def test_extraction_accuracy_metric():
-    """Measure accuracy across the checked fields for docs/test_plan.md."""
+    """Field-extraction accuracy over all checked fields (reported in docs/test_plan.md)."""
     checked = correct = 0
     for text, extra, expected in CASES:
         out = parse(text, {**CTX, **extra})
@@ -119,5 +87,5 @@ def test_unit_conversion():
     assert to_metres(4270, "cm") == 42.7
     assert to_metres(150, "mm") == 0.15
     assert to_metres(10, "ft") == 3.048
-    assert to_metres(5, "furlongs") is None  # An unknown unit has no conversion.
+    assert to_metres(5, "furlongs") is None  # unknown unit is never guessed
     assert normalise_unit("Metres") == "m"
