@@ -53,38 +53,47 @@ is open. Every action is labelled SUCCESS, SIMULATED, FAILED or PENDING_APPROVAL
 ## 2. System architecture (D2)
 
 ### 2.1 High-level architecture
+
+```mermaid
+flowchart LR
+    U[Field surveyor] --> UI[Streamlit UI / CLI<br/>app.py, cli.py: Adithya]
+    UI --> DM[Dialogue manager<br/>dialogue.py: Adithya]
+    DM --> NLU[NLU<br/>nlu.py, units.py: Vineet]
+    DM --> TIDE[Tide tool<br/>tide.py: Namita]
+    DM --> VAL[Validation rules<br/>validation.py: Akash]
+    DM --> REP[Report workflow<br/>report.py: Akash]
+    TIDE --> DB[(SQLite<br/>db.py: Namita)]
+    DM --> DB
+    REP --> DB
+    DM --> UI
 ```
- Field surveyor
-      │  free text
-      ▼
- Streamlit UI (app.py) / CLI (cli.py) ──────────────── M1
-      │  handle_turn(text, state)
-      ▼
- Dialogue manager (dialogue.py) ────────────────────── M1
-      │ parse            │ get_tide          │ validate          │ submit_report
-      ▼                  ▼                   ▼                   ▼
- NLU (nlu.py,        Tide tool          Validation rules     Report workflow
- units.py) ── M2     (tide.py) ── M3    (validation.py) M4   (report.py) ── M4
-                          │                   ▲                   │
-                          ▼                   │ history           ▼
-                     SQLite (db.py): stations, tide_readings, observations,
-                     field_reports, audit_log ──────────────────── M3
-```
-`<Insert docs/architecture.md mermaid diagrams exported as images, or a screenshot of them on GitHub>`
 
 ### 2.2 From user message to response
-1. **UI** passes the text and the session state to `dialogue.handle_turn`.
-2. **NLU** returns the intent (log, history, submit, correct, resolve, help, unknown), the slots
-   (station, time, type, value, unit), missing slots and any ambiguity (two stations, two values).
-3. **Dialogue manager** merges new slots into the state. Unknown station → `[FAILED]`, nothing saved.
-   Missing or ambiguous slot → one clarifying question, and the state records which slot it is waiting for.
-4. When all slots are known: unit converted to metres → **tide tool** interpolates the tide at that
-   station and time → **validation** runs six rules against the tide and the station's history →
-   **db** saves the observation (CLEAN or FLAGGED) and an audit row.
-5. The reply shows the status label, the saved record, the tide line and each flag with how to resolve it
-   ("note: reason", "discard", or a corrected value).
-6. "submit report" → **report workflow** collects the session's observations. Any open flag holds the
-   report as PENDING_APPROVAL and shows a SIMULATED supervisor notification. Otherwise it is ACCEPTED.
+
+```mermaid
+sequenceDiagram
+    participant U as User
+    participant D as dialogue.handle_turn
+    participant N as nlu.parse
+    participant T as tide.get_tide
+    participant V as validation.validate
+    participant S as db (SQLite)
+    U->>D: "CE-03 shoreline 42.7 m at 10:40 today"
+    D->>N: text + state
+    N-->>D: intent, station, time, type, value, unit, missing
+    alt slots missing or ambiguous
+        D-->>U: one clarifying question (state keeps what is known)
+    else all slots known
+        D->>S: station exists?
+        D->>T: station, time
+        T-->>D: SUCCESS tide_m + trend | FAILED reason
+        D->>S: recent observations (history)
+        D->>V: obs, tide, history
+        V-->>D: flags (empty = clean)
+        D->>S: save observation + audit row
+        D-->>U: [SUCCESS] saved CLEAN/FLAGGED, tide line, flags + how to resolve
+    end
+```
 
 ### 2.3 Data flow and storage
 All times are converted to UTC for storage and shown in the team's time zone (IST). All lengths are
@@ -117,13 +126,12 @@ target of corrections and resolutions.
 
 | Module | Owner | Key points |
 |---|---|---|
-| `dialogue.py`, `app.py`, `cli.py`, `demo.py` | M1 | Intent routing, slot filling with one question at a time, ambiguity questions, and correction, note and discard of flagged readings. The whole turn is wrapped so any exception becomes `[FAILED] ... Nothing was saved`, and the sidebar shows memory |
-| `nlu.py`, `units.py`, `schemas.py` | M2 | Regex for stations (`CE-3`, `station 3`), values with units (ignores digits in times and IDs), 24 h / am-pm times, today / yesterday / ISO / dd/mm/yyyy dates, contextual answers, and cm, mm, ft → m |
-| `db.py`, `tide.py`, `data/seed.py` | M3 | Five-table schema, UTC storage, writes that return a Status and never raise, an audit log, and linear tide interpolation with a 1 h gap limit and rising/falling trend. FAILED for unknown station, offline gauge or no data |
-| `validation.py`, `report.py` | M4 | Six rules (future time, range with cm hint, tide window ≤ 1.0 m, tide unavailable, jump > 2 m/day capped at 5 m, duplicate within 10 min). The report is held while any flag is open |
+| `dialogue.py`, `app.py`, `cli.py`, `demo.py` | Adithya | Intent routing, slot filling with one question at a time, ambiguity questions, and correction, note and discard of flagged readings. The whole turn is wrapped so any exception becomes `[FAILED] ... Nothing was saved`, and the sidebar shows memory |
+| `nlu.py`, `units.py`, `schemas.py` | Vineet | Regex for stations (`CE-3`, `station 3`), values with units (ignores digits in times and IDs), 24 h / am-pm times, today / yesterday / ISO / dd/mm/yyyy dates, contextual answers, and cm, mm, ft → m |
+| `db.py`, `tide.py`, `data/seed.py` | Namita | Five-table schema, UTC storage, writes that return a Status and never raise, an audit log, and linear tide interpolation with a 1 h gap limit and rising/falling trend. FAILED for unknown station, offline gauge or no data |
+| `validation.py`, `report.py` | Akash | Six rules (future time, range with cm hint, tide window ≤ 1.0 m, tide unavailable, jump > 2 m/day capped at 5 m, duplicate within 10 min). The report is held while any flag is open |
 
 ### 3.1 Sample transcripts
-Full transcripts for UC1 to UC6: `evidence/transcripts/` (generated with `python -m src.demo`).
 
 ```
 you> Shoreline 40.1 m
@@ -150,10 +158,18 @@ bot> [SUCCESS] Field report #2 ACCEPTED with 1 observation(s).
 ```
 
 ### 3.2 Screenshots (Prayogshala)
-`<Screenshot 1: Prayogshala terminal with python --version, git pull, python data/seed.py>`
-`<Screenshot 2: Streamlit chat, multi-turn UC2 with the memory sidebar>`
-`<Screenshot 3: Streamlit chat, UC3 report held then accepted>`
-`<Screenshot 4: CLI chat with UC6 negative cases>`
+
+Screenshot 1: Prayogshala terminal
+<img width="2551" height="1541" alt="image" src="https://github.com/user-attachments/assets/50109cb2-0f0a-403f-8ce2-af62584d6ace" />
+
+Screenshot 2: UC2, multi-turn with memory
+<img width="2551" height="1537" alt="image" src="https://github.com/user-attachments/assets/fc83b6b5-7046-4899-b428-00deb8141a4e" />
+
+Screenshot 3: UC3, report held then accepted
+<img width="2552" height="1537" alt="image" src="https://github.com/user-attachments/assets/7655d723-db1a-49d4-b358-7bfc6cb0360f" />
+
+Screenshot 4: UC6, negative cases
+<img width="2550" height="1536" alt="image" src="https://github.com/user-attachments/assets/c4714184-52cc-4ef0-ad1b-88ac03466654" />
 
 ## 4. Testing, evaluation and limitations (D4)
 
@@ -174,30 +190,29 @@ The suite has **69 pytest tests**, and each test builds its own temporary synthe
 | Average clarification turns per observation | 0.33 |
 | Full test run time (rules only) | 2 to 4 s |
 
-`<Screenshot 5: pytest -v on Prayogshala, 69 passed>`
+<img width="2547" height="1536" alt="image" src="https://github.com/user-attachments/assets/da533565-8920-44ef-b875-52afe4281db0" />
 
 **Conversational quality:** in T6 a note naming two stations gets the question "which station?"
 instead of a guess. In T2 the value is given first and is not asked for again when the station and
 time follow. In N1 ("asdf ###") it asks the user to rephrase and points to help. In N2 (unknown
 station CE-99) it replies FAILED with the reason and saves nothing.
 
-**Limitations:** rules-based NLU misses unusual phrasing. Tides are synthetic and thresholds illustrative.
-Supervisor review is simulated (no REJECTED path yet). SQLite is single-user with no authentication, and
-only the last observation or `#id` can be corrected.
+**Limitations:** 
+- Rules-based NLU misses unusual phrasing.
+- Tides are synthetic and thresholds illustrative.
+- Supervisor review is simulated (no REJECTED path yet).
+- SQLite is single-user with no authentication, and only the last observation or `#id` can be corrected.
 
 ## 5. Individual contributions (D5)
 
 | Member | Owned files | Demonstrated in video |
 |---|---|---|
-| M1 | `src/dialogue.py`, `src/app.py`, `src/cli.py`, `src/demo.py`, `tests/test_dialogue.py`, README, architecture | Multi-turn chat, memory sidebar, recovery |
-| M2 | `src/nlu.py`, `src/units.py`, `src/schemas.py`, `tests/test_nlu.py`, use cases | Messy text → fields, ambiguity, accuracy test |
-| M3 | `src/db.py`, `src/tide.py`, `data/seed.py`, `tests/conftest.py`, `tests/test_data.py` | Seed, tables, tide SUCCESS / FAILED, audit log |
-| M4 | `src/validation.py`, `src/report.py`, `tests/test_validation.py`, test plan | pytest, report held then accepted, precision/recall |
+| Adithya | `src/dialogue.py`, `src/app.py`, `src/cli.py`, `src/demo.py`, `tests/test_dialogue.py`, README, architecture | Multi-turn chat, memory sidebar, recovery |
+| Vineet | `src/nlu.py`, `src/units.py`, `src/schemas.py`, `tests/test_nlu.py`, use cases | Messy text → fields, ambiguity, accuracy test |
+| Namita | `src/db.py`, `src/tide.py`, `data/seed.py`, `tests/conftest.py`, `tests/test_data.py` | Seed, tables, tide SUCCESS / FAILED, audit log |
+| Akash | `src/validation.py`, `src/report.py`, `tests/test_validation.py`, test plan | pytest, report held then accepted, precision/recall |
 
-Commit IDs, video timestamps and signed declarations: `CONTRIBUTIONS.md`.
-
-**AI assistance:** Claude (Anthropic) was used to draft the skeleton, module implementations, tests and
-documentation. Each owner reviewed, ran and tested their module and can explain it.
+**AI assistance:** Claude (Anthropic) was used to draft the skeleton and documentation. 
 
 ## 6. Phase II plan
 Sensor-data integration (automatic tide and water-level feeds), trend visualisation of erosion per
