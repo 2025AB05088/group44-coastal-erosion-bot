@@ -1,0 +1,6 @@
+2026-12-10 00:51:02,817 INFO coastal turn session=7b4e1497-5841-4f74-800b-2c6571bedccc intent=query_history parsed={'station': 'CE-01', 'time': None, 'type': None, 'value': None, 'unit': None}
+2026-12-10 00:51:11,452 INFO coastal turn session=487a38fc-60bb-49f4-abf3-821ae3873219 intent=log_observation parsed={'station': 'CE-03', 'time': '2026-12-10T10:40:00+05:30', 'type': 'shoreline', 'value': 42.7, 'unit': 'm'}
+2026-12-10 00:51:39,097 INFO coastal turn session=9bbbe0be-fcdd-4a1b-80b1-d8d37fe71020 intent=log_observation parsed={'station': 'CE-05', 'time': '2026-12-09T09:00:00+05:30', 'type': 'cliff_top', 'value': 1250.0, 'unit': 'cm'}
+2026-12-10 00:52:05,564 INFO coastal turn session=d94e98e8-a3cb-4840-a835-52afdbd9a692 intent=log_observation parsed={'station': 'CE-03', 'time': '2026-12-10T10:40:00+05:30', 'type': 'shoreline', 'value': 42.7, 'unit': 'm'}
+2026-12-10 00:54:36,474 INFO coastal turn session=ff4e4a6e-23d5-492f-a65c-0823a57b4ff7 intent=log_observation parsed={'station': 'CE-01', 'time': '2026-12-10T12:00:00+05:30', 'type': 'shoreline', 'value': 42.0, 'unit': 'm'}
+2026-12-10 00:59:18,316 INFO coastal turn session=d1240acb-6d28-48a6-89ce-e728cd970f58 intent=log_observation parsed={'station': 'CE-03', 'time': '2026-12-10T10:40:00+05:30', 'type': 'shoreline', 'value': 42.7, 'unit': 'm'}

@@ -20,6 +20,7 @@ from data import seed  # noqa: E402
 from src import db  # noqa: E402
 from src.dialogue import handle_turn, new_state  # noqa: E402
 from src.logging_setup import setup_logging  # noqa: E402
+from src.schemas import local_tz  # noqa: E402
 
 STATUS_COLOUR = {"SUCCESS": "green", "SIMULATED": "blue", "PENDING_APPROVAL": "orange", "FAILED": "red"}
 SLOT_LABEL = {"station": "Station", "time": "Time", "type": "Measurement", "value": "Value", "unit": "Unit"}
@@ -40,7 +41,7 @@ def to_markdown(reply: str) -> str:
 def _slot_text(key: str, value) -> str:
     if key == "time":
         try:
-            return datetime.fromisoformat(value).strftime("%d %b, %H:%M")
+            return datetime.fromisoformat(value).astimezone(local_tz()).strftime("%d %b, %H:%M")
         except (TypeError, ValueError):
             return str(value)
     return str(value).replace("_", " ")
@@ -81,10 +82,25 @@ if "state" not in st.session_state:
 
 with st.sidebar:
     state = st.session_state.state
+    session_obs = db.session_observations(state["session_id"])
+    latest = session_obs[-1] if session_obs else None
+    fields = state["slots"]
+
     st.header("Conversation memory")
-    st.caption("What the bot remembers in this session (`st.session_state`).")
+    if latest and not fields and state["awaiting"] is None:
+        fields = {
+            "station": latest["station"],
+            "time": latest["time"],
+            "type": latest["type"],
+            "value": latest["value_m"],
+            "unit": "m",
+        }
+        st.caption("Showing the latest saved observation in this session.")
+    else:
+        st.caption("Showing the fields collected for the current observation.")
+
     for key, label in SLOT_LABEL.items():
-        value, waiting = state["slots"].get(key), state["awaiting"] == key
+        value, waiting = fields.get(key), state["awaiting"] == key
         if value is not None:
             st.markdown(f"**{label}:** {to_markdown(_slot_text(key, value))}")
         elif waiting:
@@ -92,10 +108,9 @@ with st.sidebar:
         else:
             st.markdown(f"**{label}:** :gray[not given yet]")
     st.caption(f"Date carried over: {state['pending_date'] or 'none'}  \n"
-               f"Last observation: {'#' + str(state['last_obs_id']) if state['last_obs_id'] else 'none'}")
+               f"Latest saved observation: {'#' + str(latest['id']) if latest else 'none'}")
 
     st.subheader("This session's observations")
-    session_obs = db.session_observations(state["session_id"])
     if session_obs:
         st.dataframe([{"#": o["id"], "Station": o["station"], "m": round(o["value_m"], 2),
                        "Status": o["status"]} for o in session_obs],
