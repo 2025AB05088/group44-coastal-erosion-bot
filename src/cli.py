@@ -1,6 +1,5 @@
 """Terminal chat: fallback when the Streamlit page cannot be opened (e.g. on Prayogshala).
 
-Owner: M1
 Run from the repo root:  python -m src.cli
 """
 import sys
