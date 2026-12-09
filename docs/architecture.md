@@ -5,12 +5,12 @@
 ```mermaid
 flowchart LR
     U[Field surveyor] --> UI[Streamlit UI / CLI<br/>app.py, cli.py: M1]
-    UI --> DM[Dialogue manager<br/>dialogue.py: M1]
-    DM --> NLU[NLU<br/>nlu.py, units.py: M2]
-    DM --> TIDE[Tide tool<br/>tide.py: M3]
-    DM --> VAL[Validation rules<br/>validation.py: M4]
-    DM --> REP[Report workflow<br/>report.py: M4]
-    TIDE --> DB[(SQLite<br/>db.py: M3)]
+    UI --> DM[Dialogue manager<br/>dialogue.py: Adithya]
+    DM --> NLU[NLU<br/>nlu.py, units.py: Vineet]
+    DM --> TIDE[Tide tool<br/>tide.py: Namita]
+    DM --> VAL[Validation rules<br/>validation.py: Akash]
+    DM --> REP[Report workflow<br/>report.py: Akash]
+    TIDE --> DB[(SQLite<br/>db.py: Namita)]
     DM --> DB
     REP --> DB
     DM --> UI
@@ -47,13 +47,13 @@ sequenceDiagram
 
 | Module | Function | Input | Output |
 |---|---|---|---|
-| nlu.py (M2) | `parse(text, context)` | user text, dialogue state | `{intent, station, time, type, value, unit, missing, ambiguous, date, target_id, action, note}` |
-| units.py (M2) | `to_metres(value, unit)` | number, unit | metres, or None for an unknown unit |
-| tide.py (M3) | `get_tide(station_id, time_iso)` | station, ISO time | `{status: SUCCESS, tide_m, trend}` or `{status: FAILED, reason}` |
-| db.py (M3) | `save_observation`, `update_observation`, `resolve_observation`, `discard_observation`, `recent_observations`, `save_report` | rows | `{status, ...}`, never raises |
-| validation.py (M4) | `validate(obs, tide, history)` | observation in metres, tide, earlier rows | list of flags (empty = clean) |
-| report.py (M4) | `submit_report(session_id)` | session id | `{status, report_status, open_flags, notification}` |
-| dialogue.py (M1) | `handle_turn(text, state)` | user text, state | `(reply, state)`, never raises |
+| nlu.py (Vineet) | `parse(text, context)` | user text, dialogue state | `{intent, station, time, type, value, unit, missing, ambiguous, date, target_id, action, note}` |
+| units.py (Vineet) | `to_metres(value, unit)` | number, unit | metres, or None for an unknown unit |
+| tide.py (Namita) | `get_tide(station_id, time_iso)` | station, ISO time | `{status: SUCCESS, tide_m, trend}` or `{status: FAILED, reason}` |
+| db.py (Namita) | `save_observation`, `update_observation`, `resolve_observation`, `discard_observation`, `recent_observations`, `save_report` | rows | `{status, ...}`, never raises |
+| validation.py (Akash) | `validate(obs, tide, history)` | observation in metres, tide, earlier rows | list of flags (empty = clean) |
+| report.py (Akash) | `submit_report(session_id)` | session id | `{status, report_status, open_flags, notification}` |
+| dialogue.py (Adithya) | `handle_turn(text, state)` | user text, state | `(reply, state)`, never raises |
 
 Every action returns a `schemas.Status`: **SUCCESS / SIMULATED / FAILED / PENDING_APPROVAL**.
 The supervisor notification is the only SIMULATED action in Phase I.
