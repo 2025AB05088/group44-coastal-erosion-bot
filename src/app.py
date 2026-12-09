@@ -1,6 +1,5 @@
 """Streamlit chat UI.
 
-Owner: M1
 Run from the repo root:  streamlit run src/app.py
 """
 import re
