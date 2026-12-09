@@ -1,4 +1,4 @@
-"""Owner: M1. End-to-end conversation tests: scenarios, multi-turn memory, negatives, graceful recovery."""
+"""End-to-end conversation tests: scenarios, multi-turn memory, negatives, graceful recovery."""
 from datetime import datetime, timedelta
 
 from data.seed import tide_extreme
