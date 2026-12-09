@@ -4,7 +4,7 @@
 
 ```mermaid
 flowchart LR
-    U[Field surveyor] --> UI[Streamlit UI / CLI<br/>app.py, cli.py: M1]
+    U[Field surveyor] --> UI[Streamlit UI / CLI<br/>app.py, cli.py: Adithya]
     UI --> DM[Dialogue manager<br/>dialogue.py: Adithya]
     DM --> NLU[NLU<br/>nlu.py, units.py: Vineet]
     DM --> TIDE[Tide tool<br/>tide.py: Namita]
