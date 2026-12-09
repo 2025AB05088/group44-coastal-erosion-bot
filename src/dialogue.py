@@ -1,7 +1,7 @@
 """Dialogue manager: multi-turn slot filling, routing, and reply wording.
 
-Owner: M1
 Pipeline per turn: nlu.parse -> route by intent -> (ask for missing | tide -> validate -> save) -> reply
+
 State lives in a plain dict (Streamlit keeps it in st.session_state), so every turn is reproducible in tests.
 """
 import logging
