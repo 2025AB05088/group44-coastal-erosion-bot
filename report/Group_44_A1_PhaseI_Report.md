@@ -9,9 +9,9 @@
 | M3 | DALVI NAMITA VISHNU VEENA | 2025AB05263 | Data & tide-context tools |
 | M4 | SINGH AKASH ARVIND MAYA | 2025AA05207 | Validation, report workflow & testing |
 
-**Repository:** https://github.com/2025AB05088/group44-coastal-erosion-bot (tag `assignment-1`)
-**Environment:** BITS Prayogshala, Python `<version from python --version>`
-**Video:** see `STREAM_LINK.txt`
+**Repository:** https://github.com/2025AB05088/group44-coastal-erosion-bot
+
+**Environment:** BITS Prayogshala, Python `Python 3.12`
 
 ---
 
