@@ -1,10 +1,12 @@
 """Replay the use-case conversations (UC1-UC6) and save the transcripts as evidence.
 
-Owner: M1
 Run from the repo root:  python -m src.demo
-Writes evidence/transcripts/UC1.txt ... UC6.txt. The database is re-seeded first so the run is repeatable.
-Times are picked from the synthetic tide table (yesterday's low / high water) so each scenario shows
-the behaviour it is meant to show on any day you run it.
+
+Writes evidence/transcripts/UC1.txt ... UC6.txt. 
+
+The database is re-seeded first so the run is repeatable.
+
+Times are picked from the synthetic tide table (yesterday's low / high water) so each scenario shows the behaviour it is meant to show on any day you run it.
 """
 import platform
 import sys
