@@ -1,0 +1,10 @@
+UC5: Submit a clean field report
+Run at 2026-12-10 22:39 IST | Python 3.15.2
+--------------------------------------------------------------------------------
+you> CE-04 beach elevation 150 cm yesterday 12:10
+bot> [SUCCESS] Saved observation #25 as CLEAN: CE-04 beach elevation 1.50 m at 09 Dec 2026 12:10 IST (from 150 cm).
+     Tide -0.31 m (rising) [SUCCESS]
+     No flags: the observation is clean.
+
+you> submit report
+bot> [SUCCESS] Field report #3 ACCEPTED with 1 observation(s).

@@ -1,0 +1,13 @@
+UC2: Missing information, multi-turn clarification
+Run at 2026-12-10 22:39 IST | Python 3.15.2
+--------------------------------------------------------------------------------
+you> Shoreline 40.1 m
+bot> Got it: shoreline, 40.1 m. Which station was this? (CE-01 to CE-06)
+
+you> CE-01
+bot> Got it: CE-01, shoreline, 40.1 m. What time was it measured? (e.g. 'today 10:40' or 'yesterday 6:50am')
+
+you> yesterday 13:20
+bot> [SUCCESS] Saved observation #22 as CLEAN: CE-01 shoreline 40.10 m at 09 Dec 2026 13:20 IST.
+     Tide -0.32 m (falling) [SUCCESS]
+     No flags: the observation is clean.

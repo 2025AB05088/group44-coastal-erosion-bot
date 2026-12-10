@@ -9,6 +9,7 @@ import json
 import math
 import random
 import sys
+from contextlib import closing
 from datetime import datetime, time, timedelta, timezone
 from pathlib import Path
 
@@ -51,23 +52,50 @@ def tide_extreme(station_id: str, day, low: bool) -> datetime:
 
 
 def build(path: str | None = None, now: datetime | None = None) -> str:
+    """Create the database if needed and add missing synthetic tide readings."""
     path = path or db.db_path()
     Path(path).parent.mkdir(parents=True, exist_ok=True)
-    Path(path).unlink(missing_ok=True)  # always start fresh
-    now = (now or datetime.now(timezone.utc)).replace(second=0, microsecond=0)
+    now = (now or datetime.now(timezone.utc)).astimezone(timezone.utc)
     rng = random.Random(RANDOM_SEED)
 
-    conn = db.connect(path)
-    db.init_db(conn)
-    conn.executemany("INSERT INTO stations VALUES (?, ?, ?, ?, ?)", [(s[0], s[1], s[2], s[3], s[5]) for s in STATIONS])
-
-    start = (now - timedelta(days=30)).replace(minute=0)
+    start = (now - timedelta(days=30)).replace(minute=0, second=0, microsecond=0)
     steps = int(timedelta(days=32) / STEP)
     tides = [(sid, (start + i * STEP).isoformat(), round(tide_model(sid, start + i * STEP) + rng.gauss(0, 0.03), 3))
              for sid, *_rest, gauge in STATIONS if gauge for i in range(steps)]
-    conn.executemany("INSERT INTO tide_readings VALUES (?, ?, ?)", tides)
+    with closing(db.connect(path)) as conn, conn:
+        db.init_db(conn)
+        conn.execute("BEGIN IMMEDIATE")
+        conn.executemany("INSERT INTO stations VALUES (?, ?, ?, ?, ?) ON CONFLICT(station_id) DO NOTHING",
+                         [(s[0], s[1], s[2], s[3], s[5]) for s in STATIONS])
+        added = conn.executemany("INSERT INTO tide_readings VALUES (?, ?, ?) "
+                                 "ON CONFLICT(station_id, observed_at) DO NOTHING", tides).rowcount
+        if conn.execute("SELECT 1 FROM observations WHERE session_id = 'seed' LIMIT 1").fetchone() is None:
+            seeded = _seed_history(conn, now.astimezone(local_tz()).date())
+            db.audit(conn, "seed", "SUCCESS", f"{len(STATIONS)} stations, {added} tide readings, {seeded} observations")
+        elif added:
+            db.audit(conn, "refresh_tides", "SUCCESS", f"{added} synthetic tide readings added")
+    return path
 
-    today = now.astimezone(local_tz()).date()
+
+def ensure_ready(now: datetime | None = None) -> bool:
+    """Refresh at startup if any online station lacks at least an hour of future coverage."""
+    now = now or datetime.now(timezone.utc)
+    path = db.db_path()
+    if Path(path).exists():
+        cutoff = db.to_utc_iso((now + timedelta(hours=1)).isoformat())
+        with closing(db.connect(path)) as conn:
+            has_tides = conn.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'tide_readings'")
+            if has_tides.fetchone() and all(
+                conn.execute("SELECT 1 FROM tide_readings WHERE station_id = ? AND observed_at >= ? LIMIT 1",
+                             (sid, cutoff)).fetchone()
+                for sid, *_rest, gauge in STATIONS if gauge
+            ):
+                return False
+    build(path, now)
+    return True
+
+
+def _seed_history(conn, today) -> int:
     def day(n):
         return today - timedelta(days=n)
     def at(n, hh, mm=0):
@@ -93,10 +121,7 @@ def build(path: str | None = None, now: datetime | None = None) -> str:
             "flags_json, seed_label) VALUES ('seed', ?, ?, ?, ?, ?, ?, ?, ?)",
             (sid, db.to_utc_iso(t.isoformat()), mtype, value, tide, "FLAGGED" if flags else "CLEAN",
              json.dumps(flags), label))
-    db.audit(conn, "seed", "SUCCESS", f"{len(STATIONS)} stations, {len(tides)} tide readings, {len(history)} observations")
-    conn.commit()
-    conn.close()
-    return path
+    return len(history)
 
 
 def main() -> None:

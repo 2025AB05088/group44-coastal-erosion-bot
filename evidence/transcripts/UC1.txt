@@ -1,0 +1,7 @@
+UC1: Log a complete observation
+Run at 2026-12-10 22:39 IST | Python 3.15.2
+--------------------------------------------------------------------------------
+you> CE-02 cliff top 18.3 m at 07:15 yesterday
+bot> [SUCCESS] Saved observation #21 as CLEAN: CE-02 cliff top 18.30 m at 09 Dec 2026 07:15 IST.
+     Tide 2.67 m (falling) [SUCCESS]
+     No flags: the observation is clean.

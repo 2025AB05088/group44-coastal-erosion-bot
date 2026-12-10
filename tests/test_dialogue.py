@@ -1,6 +1,8 @@
 """End-to-end conversation tests: scenarios, multi-turn memory, negatives, graceful recovery."""
 from datetime import datetime, timedelta
 
+import pytest
+
 from data.seed import tide_extreme
 from src import db, dialogue
 from src.dialogue import handle_turn, new_state
@@ -62,10 +64,62 @@ def test_T4_unit_mixup_flagged_then_corrected(seeded_db):
 
 def test_T5_report_pending_then_accepted(seeded_db):
     replies, _ = chat(f"CE-03 shoreline 42.7 m {yesterday_at('CE-03', low=False)}", "submit report",
-                      "note: storm survey requested by supervisor", "submit report")
+                      "note: storm survey requested by supervisor, 42.7 m intended", "submit report")
     assert replies[1].startswith("[PENDING_APPROVAL]") and "[SIMULATED]" in replies[1]
     assert replies[2].startswith("[SUCCESS] Kept")
     assert replies[3].startswith("[SUCCESS]") and "ACCEPTED" in replies[3]
+
+
+def test_invalid_date_requires_an_explicit_date_before_saving(seeded_db):
+    replies, state = chat("CE-02 cliff top 18.3 m at 07:15 on 31/11/2026", "07:15")
+    assert "date is invalid" in replies[0]
+    assert "still need the observation date" in replies[1]
+    assert count_obs() == 20
+
+    response, state = handle_turn("yesterday 07:15", state)
+    assert response.startswith("[SUCCESS]") and "CE-02 cliff top 18.30 m" in response
+    saved = db.get_observation(state["last_obs_id"])
+    yesterday = datetime.now(local_tz()).date() - timedelta(days=1)
+    assert datetime.fromisoformat(saved["time"]).astimezone(local_tz()).date() == yesterday
+
+
+def test_written_out_invalid_date_cannot_be_saved_as_today(seeded_db):
+    replies, state = chat("CE-02 cliff top 18.3 m", "November 32", "November 32 14:40", "14:40")
+    assert "date is invalid" in replies[1] and "date is invalid" in replies[2]
+    assert "still need the observation date" in replies[3]
+    assert "time" not in state["slots"] and count_obs() == 20
+
+    now = datetime.now(local_tz())
+    date_only = f"November 30, {now.year - 1}"
+    reply, state = handle_turn(date_only, state)
+    assert "What time on 30 Nov" in reply
+    reply, state = handle_turn("14:40", state)
+    assert reply.startswith("[SUCCESS]") and f"30 Nov {now.year - 1} 14:40" in reply
+
+
+@pytest.mark.parametrize("entered, question", [
+    ("07:15 or 8am yesterday", "more than one time"),
+    ("25:99 yesterday", "time is invalid"),
+])
+def test_clock_clarification_keeps_the_given_date(seeded_db, entered, question):
+    (reply,), state = chat(f"CE-02 cliff top 18.3 m at {entered}")
+    assert question in reply
+    assert count_obs() == 20
+
+    reply, state = handle_turn("08:00", state)
+    assert reply.startswith("[SUCCESS]")
+    saved = db.get_observation(state["last_obs_id"])
+    measured_at = datetime.fromisoformat(saved["time"]).astimezone(local_tz())
+    assert measured_at.date() == datetime.now(local_tz()).date() - timedelta(days=1)
+    assert (measured_at.hour, measured_at.minute) == (8, 0)
+
+
+def test_multiple_dates_clear_an_earlier_timestamp(seeded_db):
+    replies, state = chat("CE-02 cliff top yesterday 07:15",
+                          "Actually it was yesterday or today, 18.3 m")
+    assert "more than one date" in replies[1] and count_obs() == 20
+    reply, state = handle_turn("yesterday 08:00", state)
+    assert reply.startswith("[SUCCESS]")
 
 
 def test_ambiguous_station_asks_which_one(seeded_db):

@@ -83,6 +83,15 @@ def test_missing_lists_unfilled_slots():
     assert parse("Shoreline 40.1 m", CTX)["missing"] == ["station", "time"]
 
 
+@pytest.mark.parametrize(("message", "expected"), [
+    ("November 26 at 14:40", "2026-11-26T14:40:00+05:30"),
+    ("14:40 on the 26th of Nov. 2025", "2025-11-26T14:40:00+05:30"),
+    ("Nov 26, 2025 2:40pm", "2025-11-26T14:40:00+05:30"),
+])
+def test_written_out_dates(message, expected):
+    assert parse(message, CTX)["time"] == expected
+
+
 def test_unit_conversion():
     assert to_metres(4270, "cm") == 42.7
     assert to_metres(150, "mm") == 0.15

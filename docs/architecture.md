@@ -28,8 +28,8 @@ sequenceDiagram
     participant S as db (SQLite)
     U->>D: "CE-03 shoreline 42.7 m at 10:40 today"
     D->>N: text + state
-    N-->>D: intent, station, time, type, value, unit, missing
-    alt slots missing or ambiguous
+    N-->>D: intent, fields, missing fields and timestamp issues
+    alt slots missing, ambiguous or invalid
         D-->>U: one clarifying question (state keeps what is known)
     else all slots known
         D->>S: station exists?
@@ -47,13 +47,14 @@ sequenceDiagram
 
 | Module | Function | Input | Output |
 |---|---|---|---|
-| nlu.py (Vineet) | `parse(text, context)` | user text, dialogue state | `{intent, station, time, type, value, unit, missing, ambiguous, date, target_id, action, note}` |
+| nlu.py (Vineet) | `parse(text, context)` | user text, dialogue state | Intent, observation fields, missing and ambiguous slots, date, timestamp error, and action details |
 | units.py (Vineet) | `to_metres(value, unit)` | number, unit | metres, or None for an unknown unit |
 | tide.py (Namita) | `get_tide(station_id, time_iso)` | station, ISO time | `{status: SUCCESS, tide_m, trend}` or `{status: FAILED, reason}` |
 | db.py (Namita) | `save_observation`, `update_observation`, `resolve_observation`, `discard_observation`, `recent_observations`, `save_report` | rows | `{status, ...}`, never raises |
 | validation.py (Akash) | `validate(obs, tide, history)` | observation in metres, tide, earlier rows | list of flags (empty = clean) |
 | report.py (Akash) | `submit_report(session_id)` | session id | `{status, report_status, open_flags, notification}` |
 | dialogue.py (Adithya) | `handle_turn(text, state)` | user text, state | `(reply, state)`, never raises |
+| data/seed.py | `ensure_ready()` | Configured SQLite path and current time | Whether missing synthetic data was added |
 
 Every action returns a `schemas.Status`: **SUCCESS / SIMULATED / FAILED / PENDING_APPROVAL**.
 The supervisor notification is the only SIMULATED action in Phase I.
@@ -69,6 +70,10 @@ The supervisor notification is the only SIMULATED action in Phase I.
 | `audit_log` | Every write, with its Status | `action`, `status`, `detail` |
 
 Times are stored in UTC and shown in the team's time zone (`TIMEZONE`, default Asia/Kolkata).
+Streamlit and the CLI check tide coverage at startup. If an online gauge has less than an hour of
+future data, the refresh adds missing tide rows in one SQLite transaction and records the refresh
+in the audit log. Existing tide rows, field observations, reports and audit entries are preserved.
+The demo uses a separate temporary database.
 
 ## Dialogue state
 
@@ -77,11 +82,16 @@ Times are stored in UTC and shown in the team's time zone (`TIMEZONE`, default A
  "slots": {"station", "time", "type", "value", "unit"},   # what is known so far
  "awaiting": "time",            # slot the bot just asked for (lets "10:40" or "cm" be understood)
  "pending_date": "2026-11-27",  # a date given without a time
+ "needs_date": False,           # an invalid or conflicting date requires an explicit date
  "last_obs_id": 12,             # target of "correct it to ...", "note: ...", "discard"
  "history": [...]}              # user messages
 ```
-Streamlit keeps this dict in `st.session_state`, and the sidebar shows it live. Slots persist across turns
-and are never asked for twice. They reset after an observation is saved.
+Streamlit keeps this dict in `st.session_state`, and the sidebar shows it live. Slots persist across turns.
+The bot asks for clarification when a date or time is invalid or when more than one is given. A valid date
+is carried across a clock-time clarification, and an invalid or conflicting date requires an explicit
+replacement. The slots reset after an observation is saved.
+Date patterns accept relative dates such as `yesterday`, numeric dates and written-out dates such as
+`November 30` or `30 Nov 2026`. A written-out date without a year uses the current local year.
 
 ## Validation rules
 

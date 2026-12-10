@@ -33,7 +33,7 @@ RESOLVE_HINT = ("Reply 'note: <reason>' to keep it with an explanation, 'discard
 
 def new_state() -> dict:
     return {"session_id": str(uuid.uuid4()), "slots": {}, "history": [],
-            "awaiting": None, "pending_date": None, "last_obs_id": None}
+            "awaiting": None, "pending_date": None, "needs_date": False, "last_obs_id": None}
 
 
 def handle_turn(user_text: str, state: dict) -> tuple[str, dict]:
@@ -85,7 +85,9 @@ def _help(parsed, state):
 def _ask(state, slot: str, prefix: str = "") -> str:
     state["awaiting"] = slot
     question = QUESTIONS[slot].format(value=state["slots"].get("value"))
-    if slot == "time" and state["pending_date"]:
+    if slot == "time" and state.get("needs_date"):
+        question = "What date and time was this measured? (e.g. 'yesterday 07:15' or '2026-11-30 07:15')"
+    elif slot == "time" and state["pending_date"]:
         question = f"What time on {date.fromisoformat(state['pending_date']):%d %b}? (e.g. 10:40)"
     have = _summary(state["slots"])
     return f"{prefix}{'Got it: ' + have + '. ' if have and not prefix else ''}{question}"
@@ -103,26 +105,38 @@ def _summary(slots: dict) -> str:
 
 def _fill_and_save(parsed, state):
     slots = state["slots"]
+    ambiguity = parsed["ambiguous"]
+    state["needs_date"] = parsed["needs_date"]
     if parsed["date"]:
         state["pending_date"] = parsed["date"]
+    elif parsed["needs_date"] or parsed["time"]:
+        state["pending_date"] = None
+    if parsed["date"] or parsed["time_error"] or "time" in ambiguity or "date" in ambiguity:
+        slots.pop("time", None)
+    for slot in ambiguity:
+        slots.pop(slot, None)
     new = {k: parsed[k] for k in REQUIRED_SLOTS if parsed.get(k) is not None}
 
-    if not new and not parsed["ambiguous"] and not parsed["date"]:
+    if not new and not ambiguity and not parsed["date"] and not parsed["time_error"]:
         if not slots:
             return "Sorry, I didn't understand that. Type 'help' to see what I can do."
         return _ask(state, state["awaiting"] or _missing(slots)[0], "Sorry, I didn't catch that. ")
 
     slots.update(new)
-    if parsed["ambiguous"]:
-        slot, options = next(iter(parsed["ambiguous"].items()))
-        shown = ", ".join(f"{v[0]} {v[1]}" if isinstance(v, tuple) else str(v) for v in options)
-        state["awaiting"] = slot
-        return f"You mentioned more than one {slot} ({shown}). Which one is right?"
-
     if "station" in new and not db.station_exists(slots["station"]):
         bad = slots.pop("station")
         return _ask(state, "station", f"[{Status.FAILED}] {bad} is not a registered station "
                                       f"(known: {', '.join(db.list_stations())}). ")
+
+    if parsed["time_error"]:
+        return _ask(state, "time", f"[{Status.FAILED}] {parsed['time_error']} ")
+    if "date" in ambiguity:
+        return _ask(state, "time", f"You mentioned more than one date ({', '.join(ambiguity['date'])}). ")
+    if ambiguity:
+        slot, options = next(iter(ambiguity.items()))
+        shown = ", ".join(f"{v[0]} {v[1]}" if isinstance(v, tuple) else str(v) for v in options)
+        state["awaiting"] = slot
+        return f"You mentioned more than one {slot} ({shown}). Which one is right?"
 
     if missing := _missing(slots):
         return _ask(state, missing[0])
@@ -130,7 +144,7 @@ def _fill_and_save(parsed, state):
     value_m = units.to_metres(slots["value"], slots["unit"])
     obs = {"station": slots["station"], "time": slots["time"], "type": slots["type"], "value_m": value_m}
     converted = f" (from {slots['value']:g} {slots['unit']})" if slots["unit"] != "m" else ""
-    state.update(slots={}, awaiting=None, pending_date=None)
+    state.update(slots={}, awaiting=None, pending_date=None, needs_date=False)
 
     tide_ctx = tide.get_tide(obs["station"], obs["time"])
     flags = validation.validate(obs, tide_ctx, db.recent_observations(obs["station"], limit=20))

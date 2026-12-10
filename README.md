@@ -46,7 +46,7 @@ data/seed.py        Synthetic stations, tides, observations             (M3)
 tests/              pytest suite, one file per owner + shared seeded-DB fixture
 docs/               Architecture, use cases, test plan
 report/             Group_44_A1_PhaseI_Report (Markdown source, PDF added before submission)
-evidence/           Screenshots, transcripts, logs from Prayogshala
+evidence/           Prayogshala screenshots, conversation transcripts and logs
 ```
 
 ## 4. Prerequisites
@@ -61,14 +61,14 @@ cd group44-coastal-erosion-bot
 python -m venv .venv && source .venv/bin/activate      # Windows: .venv\Scripts\activate
 pip install -r requirements.txt
 cp .env.example .env                                   # Windows: copy .env.example .env
-python data/seed.py                                    # creates data/coastal.db (synthetic)
+python data/seed.py                                    # creates or refreshes the synthetic data
 ```
 
 ## 6. Run
 ```bash
 streamlit run src/app.py      # web chat
 python -m src.cli             # terminal chat (use if the Streamlit page cannot be opened)
-python -m src.demo            # replays UC1-UC6 and saves transcripts to evidence/transcripts/
+python -m src.demo            # replays UC1-UC6 in a temporary DB and saves transcripts
 ```
 
 ### Expected input / output
@@ -92,7 +92,7 @@ bot> [PENDING_APPROVAL] Field report #1 is on hold: 1 open flag(s). ...
 
 ## 7. Tests
 ```bash
-pytest -v      # 69 tests: scenarios, multi-turn, negative, recovery, module tests
+pytest -v      # 78 tests: scenarios, multi-turn, negative, recovery, module tests
 ```
 Results, metrics and limitations: [docs/test_plan.md](docs/test_plan.md).
 
@@ -121,8 +121,10 @@ Use a GitHub fine-grained token as the password when pushing. Never save it in a
 | Random seed (synthetic data) | 44 (tide noise), tide curve anchored to 2026-01-01 UTC |
 | Time zone | `TIMEZONE=Asia/Kolkata` (from `.env`) |
 
-The seed script builds tides from 30 days ago to 2 days ahead of the run date, so "today" and
-"yesterday" always have tide data. Re-running it gives a fresh database.
+On startup, the Streamlit and CLI interfaces check synthetic tide coverage for the online gauges.
+They add missing tide readings when coverage gets low and keep existing readings, observations,
+reports and audit entries. The seed command is safe to rerun. A fresh database starts with a tide
+window from about 30 days ago to 2 days ahead and 20 example observations.
 
 ## 10. Limitations
 - Rules-based NLU: unusual phrasing is not understood (the bot asks for missing details instead).

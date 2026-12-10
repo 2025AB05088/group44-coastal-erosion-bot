@@ -2,10 +2,11 @@
 
 Run from the repo root:  streamlit run src/app.py
 """
+import logging
 import re
 import sqlite3
 import sys
-from datetime import datetime, timedelta, timezone
+from datetime import datetime
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # so "src" imports work under streamlit
@@ -54,26 +55,13 @@ st.caption("Group 44: log, check and report shoreline, cliff-top and beach-eleva
 st.markdown("Status labels: :green-badge[SUCCESS] saved, :blue-badge[SIMULATED] notice only, "
             ":orange-badge[PENDING_APPROVAL] report on hold, :red-badge[FAILED] nothing saved")
 
-def _db_ready() -> bool:
-    """True when the database exists and its synthetic tide table still covers the next hour."""
-    if not Path(db.db_path()).exists():
-        return False
-    soon = (datetime.now(timezone.utc) + timedelta(hours=1)).replace(microsecond=0).isoformat()
-    conn = db.connect()
-    try:
-        last = conn.execute("SELECT MAX(observed_at) FROM tide_readings").fetchone()[0]
-    except sqlite3.Error:
-        return False
-    finally:
-        conn.close()
-    return bool(last) and last >= soon
-
-
-if not _db_ready():
-    # Missing or out of date (tides only run 2 days ahead): rebuild the synthetic data, seed 44.
-    # ponytail: rebuilding also clears observations saved earlier; fine for a synthetic demo.
-    seed.build()
-    st.toast("Synthetic database rebuilt for today (seed 44).")
+try:
+    if seed.ensure_ready():
+        st.toast("[SUCCESS] Synthetic tide data is ready.")
+except (OSError, sqlite3.Error):
+    logging.getLogger("coastal").exception("Could not prepare the database")
+    st.error("[FAILED] Could not open or refresh the observation database. Try restarting the app.")
+    st.stop()
 
 if "state" not in st.session_state:
     st.session_state.state = new_state()

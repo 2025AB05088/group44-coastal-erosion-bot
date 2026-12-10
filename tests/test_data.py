@@ -1,6 +1,7 @@
 """Database, seed and tide-tool tests."""
 from datetime import datetime, timedelta, timezone
 
+from data.seed import build, ensure_ready
 from src import db
 from src.schemas import Status
 from src.tide import get_tide
@@ -19,6 +20,34 @@ def test_seed_is_complete(seeded_db):
     assert conn.execute("SELECT COUNT(*) FROM tide_readings WHERE station_id = 'CE-05'").fetchone()[0] == 0
     labels = {r[0] for r in conn.execute("SELECT DISTINCT seed_label FROM observations")}
     assert labels == {"GOOD", "RANGE", "TIDE_WINDOW", "DUPLICATE", "JUMP"}
+
+
+def test_startup_refresh_preserves_existing_data(tmp_path, monkeypatch):
+    path = tmp_path / "coastal.db"
+    monkeypatch.setenv("DB_PATH", str(path))
+    initial = datetime(2026, 11, 1, tzinfo=timezone.utc)
+    assert ensure_ready(initial)
+    obs = {"station": "CE-01", "time": initial.isoformat(), "type": "shoreline", "value_m": 40.1}
+    initial_tide = get_tide("CE-01", obs["time"])
+    saved = db.save_observation(obs, initial_tide, [], "review")
+    report = db.save_report("review", "ACCEPTED", [saved["id"]])
+    assert saved["status"] == report["status"] == Status.SUCCESS
+
+    later = initial + timedelta(days=4)
+    assert ensure_ready(later)
+    assert not ensure_ready(later)
+    build(str(path), later)  # Running the setup command again is safe.
+    assert get_tide("CE-01", later.isoformat())["status"] == Status.SUCCESS
+    assert get_tide("CE-01", obs["time"]) == initial_tide
+    assert db.get_observation(saved["id"])["value_m"] == 40.1
+    conn = db.connect()
+    try:
+        assert conn.execute("SELECT status FROM field_reports WHERE id = ?", (report["report_id"],)).fetchone()[0] == "ACCEPTED"
+        assert conn.execute("SELECT COUNT(*) FROM observations WHERE session_id = 'seed'").fetchone()[0] == 20
+        actions = [row[0] for row in conn.execute("SELECT action FROM audit_log ORDER BY id")]
+        assert actions == ["seed", "save_observation", "submit_report", "refresh_tides"]
+    finally:
+        conn.close()
 
 
 def test_tide_interpolates_between_readings(seeded_db):

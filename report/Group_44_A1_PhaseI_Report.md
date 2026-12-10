@@ -47,8 +47,8 @@ is open. Every action is labelled SUCCESS, SIMULATED, FAILED or PENDING_APPROVAL
 | UC2 | Missing information | "Shoreline 40.1 m" → "CE-01" → "yesterday 09:10" | One question per missing slot, with memory | Saved on turn 3 | No slot asked twice |
 | UC3 | Tide-window violation | Shoreline at high water, then "submit report" | `TIDE_WINDOW` flag, report held, note resolves | `[PENDING_APPROVAL]` + `[SIMULATED]`, then `ACCEPTED` | Never accepted with open flags |
 | UC4 | Inconsistent measurement | "CE-06 cliff top 1180 m ..." → "correct it to 11.8 m" | `RANGE` (cm typed as m) + `JUMP`, then the correction is re-validated | Corrected and clean, old value audited | Flags raised, audit trail kept |
-| UC5 | Clean report | "CE-04 beach elevation 150 cm ..." → "submit today's report" | 150 cm → 1.50 m, accepted | `[SUCCESS] ... ACCEPTED` | Report row ACCEPTED |
-| UC6 | Negative cases | "What did CE-99 record last week?", "asdf ###", CE-05 reading | Honest failure / clarification | `[FAILED]` with reason, `TIDE_UNAVAILABLE` | No crash, no false success |
+| UC5 | Clean report | "CE-04 beach elevation 150 cm ..." → "submit report" | 150 cm → 1.50 m, accepted | `[SUCCESS] ... ACCEPTED` | Report row ACCEPTED |
+| UC6 | Negative cases | Unknown station, gibberish, CE-05 reading, invalid date or two proposed times | Explain the failure or ask for clarification | `[FAILED]` with reason, `TIDE_UNAVAILABLE` flag or a follow-up question | Save a reading with a timestamp issue only after the user clarifies it |
 
 ## 2. System architecture (D2)
 
@@ -80,8 +80,8 @@ sequenceDiagram
     participant S as db (SQLite)
     U->>D: "CE-03 shoreline 42.7 m at 10:40 today"
     D->>N: text + state
-    N-->>D: intent, station, time, type, value, unit, missing
-    alt slots missing or ambiguous
+    N-->>D: intent, fields, missing fields and timestamp issues
+    alt slots missing, ambiguous or invalid
         D-->>U: one clarifying question (state keeps what is known)
     else all slots known
         D->>S: station exists?
@@ -102,21 +102,28 @@ Status, so corrections keep the old value. Data is synthetic: six stations (CE-0
 gauge), a 12.42-hour sine-wave tide every 15 minutes with seed-44 noise, and 20 historical observations
 of which 4 are deliberately bad (labelled) to measure the rules.
 
+On startup, Streamlit and the CLI check whether each online gauge has at least an hour of future tide
+data. If coverage is low, the seed module adds missing synthetic tide rows in one SQLite transaction.
+Earlier tides, observations, reports and audit entries remain available. The replay command uses its
+own temporary database, so its sample readings and reports are isolated from the working database.
+
 ### 2.4 Dialogue state
 ```python
 {"session_id": "...", "slots": {"station": "CE-01", "type": "shoreline", "value": 40.1, "unit": "m"},
- "awaiting": "time", "pending_date": None, "last_obs_id": None, "history": ["Shoreline 40.1 m", "CE-01"]}
+ "awaiting": "time", "pending_date": None, "needs_date": False, "last_obs_id": None,
+ "history": ["Shoreline 40.1 m", "CE-01"]}
 ```
-Kept in `st.session_state` and shown live in the app's sidebar. `awaiting` lets short answers ("10:40",
-"cm", "CE-02") fill the right slot, `pending_date` keeps a date given without a time, and `last_obs_id` is the
-target of corrections and resolutions.
+The app keeps this state in `st.session_state` and shows it in the sidebar. Short answers fill the
+requested field, and `last_obs_id` is the default target of corrections and resolutions. When a user
+gives two possible times, the bot keeps any valid date and asks for the correct time. An invalid or
+conflicting date requires an explicit replacement before the bot can save the reading.
 
 ### 2.5 Technology decisions
 
 | Decision | Choice | Alternatives | Why | Trade-off |
 |---|---|---|---|---|
 | UI | Streamlit + CLI fallback | Flask, Gradio | Chat widgets and session state built in, and the CLI works when a port cannot be opened | Limited layout control |
-| Storage | SQLite | PostgreSQL, JSON | Zero setup, file-based, rebuilt by one seed script | Single writer |
+| Storage | SQLite | PostgreSQL, JSON | Zero setup, file-based, supports in-place tide refresh | Single writer |
 | NLU | Rules and regex | LLM-only extraction | Deterministic, testable, offline, no GPU or key | Less flexible with unusual phrasing |
 | LLM | Optional API fallback (Gemini `gemini-3.5-flash-lite`), off in Phase I | Local model on Prayogshala GPU | Nothing to download, can be added behind `LLM_ENABLED` | Needs internet, key, cost |
 | Tide data | Synthetic tide table | Live tide API | Reproducible, no external dependency | Not real tides |
@@ -127,34 +134,156 @@ target of corrections and resolutions.
 | Module | Owner | Key points |
 |---|---|---|
 | `dialogue.py`, `app.py`, `cli.py`, `demo.py` | Adithya | Intent routing, slot filling with one question at a time, ambiguity questions, and correction, note and discard of flagged readings. The whole turn is wrapped so any exception becomes `[FAILED] ... Nothing was saved`, and the sidebar shows memory |
-| `nlu.py`, `units.py`, `schemas.py` | Vineet | Regex for stations (`CE-3`, `station 3`), values with units (ignores digits in times and IDs), 24 h / am-pm times, today / yesterday / ISO / dd/mm/yyyy dates, contextual answers, and cm, mm, ft → m |
-| `db.py`, `tide.py`, `data/seed.py` | Namita | Five-table schema, UTC storage, writes that return a Status and never raise, an audit log, and linear tide interpolation with a 1 h gap limit and rising/falling trend. FAILED for unknown station, offline gauge or no data |
+| `nlu.py`, `units.py`, `schemas.py` | Vineet | Extracts stations, measurements and units, normalises lengths to metres, and checks numeric and written-out dates and clocks before saving. Conflicting timestamps trigger a clarification |
+| `db.py`, `tide.py`, `data/seed.py` | Namita | Five-table SQLite schema, UTC storage, audit log, in-place tide refresh and linear tide interpolation with a 1 h gap limit. FAILED for unknown station, offline gauge or no data |
 | `validation.py`, `report.py` | Akash | Six rules (future time, range with cm hint, tide window ≤ 1.0 m, tide unavailable, jump > 2 m/day capped at 5 m, duplicate within 10 min). The report is held while any flag is open |
 
-### 3.1 Sample transcripts
+### 3.1 Conversation transcripts
 
-```
-you> Shoreline 40.1 m
-bot> Got it: shoreline, 40.1 m. Which station was this? (CE-01 to CE-06)
-you> CE-01
-bot> Got it: CE-01, shoreline, 40.1 m. What time was it measured? (e.g. 'today 10:40' or 'yesterday 6:50am')
-you> yesterday 09:10
-bot> [SUCCESS] Saved observation #22 as CLEAN: CE-01 shoreline 40.10 m at 04 Dec 2026 09:10 IST.
-     Tide -0.31 m (falling) [SUCCESS]
+These six conversations were replayed locally on 10 Dec 2026 with `python -m src.demo`. Each run starts with a temporary synthetic database. The Prayogshala screenshots follow in Section 3.2.
+
+#### UC1 — Log a complete observation
+
+[Plain text](../evidence/transcripts/UC1.txt)
+
+```text
+you> CE-02 cliff top 18.3 m at 07:15 yesterday
+bot> [SUCCESS] Saved observation #21 as CLEAN: CE-02 cliff top 18.30 m at 09 Dec 2026 07:15 IST.
+     Tide 2.67 m (falling) [SUCCESS]
      No flags: the observation is clean.
 ```
+
+#### UC2 — Missing information, multi-turn clarification
+
+[Plain text](../evidence/transcripts/UC2.txt)
+
+```text
+you> Shoreline 40.1 m
+bot> Got it: shoreline, 40.1 m. Which station was this? (CE-01 to CE-06)
+
+you> CE-01
+bot> Got it: CE-01, shoreline, 40.1 m. What time was it measured? (e.g. 'today 10:40' or
+     'yesterday 6:50am')
+
+you> yesterday 13:20
+bot> [SUCCESS] Saved observation #22 as CLEAN: CE-01 shoreline 40.10 m at 09 Dec 2026 13:20 IST.
+     Tide -0.32 m (falling) [SUCCESS]
+     No flags: the observation is clean.
 ```
-you> CE-03 shoreline 42.7 m yesterday 14:30
-bot> [SUCCESS] Saved observation #23 as FLAGGED: CE-03 shoreline 42.70 m at 04 Dec 2026 14:30 IST.
-     Tide 2.73 m (rising) [SUCCESS]
-     ⚠ TIDE_WINDOW: shoreline measured at 2.73 m tide; the survey protocol requires tide <= 1.0 m.
+
+#### UC3 — Tide-window violation, then field report blocked and accepted after resolution
+
+[Plain text](../evidence/transcripts/UC3.txt)
+
+```text
+you> CE-03 shoreline 42.7 m yesterday 06:20
+bot> [SUCCESS] Saved observation #23 as FLAGGED: CE-03 shoreline 42.70 m at 09 Dec 2026 06:20
+     IST.
+     Tide 2.71 m (rising) [SUCCESS]
+     1 flag(s). This reading blocks report acceptance until resolved:
+     ⚠ TIDE_WINDOW: shoreline measured at 2.71 m tide; the survey protocol requires tide <= 1.0
+     m.
+     Reply 'note: <reason>' to keep it with an explanation, 'discard' to remove it, or send the
+     corrected value (e.g. 'correct it to 41.2 m').
+
 you> submit report
 bot> [PENDING_APPROVAL] Field report #1 is on hold: 1 open flag(s).
+     ⚠ #23 CE-03 TIDE_WINDOW: shoreline measured at 2.71 m tide; the survey protocol requires
+     tide <= 1.0 m.
      [SIMULATED] Supervisor notified for review (no real message is sent in Phase I).
-you> note: storm surge survey requested by supervisor, high-water reading intended
+     Resolve each flag ('note #<id>: <reason>', 'discard #<id>' or a correction) and submit
+     again.
+
+you> note: storm surge survey requested by supervisor, 42.7 m reading intended
 bot> [SUCCESS] Kept #23 with your note. Its flags are resolved and no longer block the report.
+
 you> submit report
 bot> [SUCCESS] Field report #2 ACCEPTED with 1 observation(s).
+```
+
+#### UC4 — Inconsistent measurement (unit mix-up) and correction
+
+[Plain text](../evidence/transcripts/UC4.txt)
+
+```text
+you> CE-06 cliff top 1180 m yesterday 10:00
+bot> [SUCCESS] Saved observation #24 as FLAGGED: CE-06 cliff top 1180.00 m at 09 Dec 2026 10:00
+     IST.
+     Tide 0.01 m (falling) [SUCCESS]
+     2 flag(s). This reading blocks report acceptance until resolved:
+     ⚠ RANGE: 1180.0 m is outside the plausible range for cliff_top (0.0 to 100.0 m). It looks
+     like centimetres entered as metres.
+     ⚠ JUMP: Changed 1168.00 m in 6 day(s) since the last accepted reading (12.0 m); the limit
+     is 5.0 m.
+     Reply 'note: <reason>' to keep it with an explanation, 'discard' to remove it, or send the
+     corrected value (e.g. 'correct it to 41.2 m').
+
+you> correct it to 11.8 m
+bot> [SUCCESS] Corrected #24: 1180.00 m -> 11.80 m (old value kept in the audit log).
+     No flags: the observation is clean.
+
+you> history CE-06
+bot> [SUCCESS] Last 4 observations for CE-06:
+     • #24 09 Dec 2026 10:00 IST: cliff top 11.80 m, tide 0.01 m, CLEAN
+     • #20 04 Dec 2026 10:00 IST: cliff top 15.40 m, tide 1.02 m, FLAGGED (JUMP)
+     • #19 03 Dec 2026 10:00 IST: cliff top 12.00 m, tide 1.65 m, CLEAN
+     • #18 26 Nov 2026 10:00 IST: cliff top 12.10 m, tide 0.99 m, CLEAN
+```
+
+#### UC5 — Submit a clean field report
+
+[Plain text](../evidence/transcripts/UC5.txt)
+
+```text
+you> CE-04 beach elevation 150 cm yesterday 12:10
+bot> [SUCCESS] Saved observation #25 as CLEAN: CE-04 beach elevation 1.50 m at 09 Dec 2026 12:10
+     IST (from 150 cm).
+     Tide -0.31 m (rising) [SUCCESS]
+     No flags: the observation is clean.
+
+you> submit report
+bot> [SUCCESS] Field report #3 ACCEPTED with 1 observation(s).
+```
+
+#### UC6 — Negative cases: unknown station, gibberish, unavailable tides and invalid timestamps
+
+[Plain text](../evidence/transcripts/UC6.txt)
+
+```text
+you> What did CE-99 record last week?
+bot> [FAILED] CE-99 is not a registered station (known: CE-01, CE-02, CE-03, CE-04, CE-05,
+     CE-06).
+
+you> asdf ###
+bot> Sorry, I didn't understand that. Type 'help' to see what I can do.
+
+you> CE-05 shoreline 38 m yesterday 08:00
+bot> [SUCCESS] Saved observation #26 as FLAGGED: CE-05 shoreline 38.00 m at 09 Dec 2026 08:00
+     IST.
+     Tide lookup [FAILED]: tide gauge at CE-05 is offline (no tide data)
+     1 flag(s). This reading blocks report acceptance until resolved:
+     ⚠ TIDE_UNAVAILABLE: Tide could not be confirmed (tide gauge at CE-05 is offline (no tide
+     data)), so the low-water rule cannot be checked.
+     Reply 'note: <reason>' to keep it with an explanation, 'discard' to remove it, or send the
+     corrected value (e.g. 'correct it to 41.2 m').
+
+you> discard
+bot> [SUCCESS] Discarded #26. It stays in the audit log but not in the report.
+
+you> submit report
+bot> [FAILED] Report not submitted: this session has no observations to report.
+
+you> CE-02 cliff top 18.3 m November 32 14:40
+bot> [FAILED] That date is invalid. What date and time was this measured? (e.g. 'yesterday
+     07:15' or '2026-11-30 07:15')
+
+you> yesterday 07:15 or 08:15
+bot> You mentioned more than one time (07:15, 08:15). Which one is right?
+
+you> 08:15
+bot> [SUCCESS] Saved observation #27 as CLEAN: CE-02 cliff top 18.30 m at 09 Dec 2026 08:15 IST.
+     Tide 2.31 m (falling) [SUCCESS]
+     No flags: the observation is clean.
 ```
 
 ### 3.2 Screenshots (Prayogshala)
@@ -173,12 +302,13 @@ Screenshot 4: UC6, negative cases
 
 ## 4. Testing, evaluation and limitations (D4)
 
-The suite has **69 pytest tests**, and each test builds its own temporary synthetic database.
+The latest local run passed **78 pytest tests**. Tests that use the database build a temporary
+synthetic database. The screenshot below records the earlier 69-test run on Prayogshala.
 
 | Category | Required | Delivered |
 |---|---|---|
-| Scenario tests | ≥ 5 | 6 (T1 to T6) end-to-end conversations |
-| Negative / edge tests | ≥ 2 | 4 (N1 to N4) + 30-sentence NLU set incl. gibberish and ambiguity |
+| Scenario tests | ≥ 5 | Six recorded use cases and pytest coverage of the main dialogue paths |
+| Negative / edge tests | ≥ 2 | N1 to N4, timestamp clarification tests and a 30-sentence NLU set |
 | Multi-turn memory | ≥ 1 | T2 (value given first, never re-asked), ambiguity follow-up |
 | Graceful recovery | ≥ 1 | R1 (DB exception), R2 (DB locked), tide-unavailable path |
 
@@ -187,8 +317,8 @@ The suite has **69 pytest tests**, and each test builds its own temporary synthe
 | Field-extraction accuracy (30 team-written test sentences, 83 fields) | 100% |
 | Flag precision / recall (20 seeded records, 4 bad) | 100% / 100% |
 | Task success rate (UC1 to UC6) | 6 / 6 |
-| Average clarification turns per observation | 0.33 |
-| Full test run time (rules only) | 2 to 4 s |
+| Average clarification turns per observation saved in the replay | 0.57 (4 questions across 7 saves) |
+| Full test run time (local, includes database setup) | About 2 s |
 
 <img width="2547" height="1536" alt="image" src="https://github.com/user-attachments/assets/da533565-8920-44ef-b875-52afe4281db0" />
 

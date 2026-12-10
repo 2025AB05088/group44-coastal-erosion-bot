@@ -1,0 +1,21 @@
+UC4: Inconsistent measurement (unit mix-up) and correction
+Run at 2026-12-10 22:39 IST | Python 3.15.2
+--------------------------------------------------------------------------------
+you> CE-06 cliff top 1180 m yesterday 10:00
+bot> [SUCCESS] Saved observation #24 as FLAGGED: CE-06 cliff top 1180.00 m at 09 Dec 2026 10:00 IST.
+     Tide 0.01 m (falling) [SUCCESS]
+     2 flag(s). This reading blocks report acceptance until resolved:
+     ⚠ RANGE: 1180.0 m is outside the plausible range for cliff_top (0.0 to 100.0 m). It looks like centimetres entered as metres.
+     ⚠ JUMP: Changed 1168.00 m in 6 day(s) since the last accepted reading (12.0 m); the limit is 5.0 m.
+     Reply 'note: <reason>' to keep it with an explanation, 'discard' to remove it, or send the corrected value (e.g. 'correct it to 41.2 m').
+
+you> correct it to 11.8 m
+bot> [SUCCESS] Corrected #24: 1180.00 m -> 11.80 m (old value kept in the audit log).
+     No flags: the observation is clean.
+
+you> history CE-06
+bot> [SUCCESS] Last 4 observations for CE-06:
+     • #24 09 Dec 2026 10:00 IST: cliff top 11.80 m, tide 0.01 m, CLEAN
+     • #20 04 Dec 2026 10:00 IST: cliff top 15.40 m, tide 1.02 m, FLAGGED (JUMP)
+     • #19 03 Dec 2026 10:00 IST: cliff top 12.00 m, tide 1.65 m, CLEAN
+     • #18 26 Nov 2026 10:00 IST: cliff top 12.10 m, tide 0.99 m, CLEAN
