@@ -302,7 +302,7 @@ Screenshot 4: UC6, negative cases
 
 ## 4. Testing, evaluation and limitations (D4)
 
-The latest local run passed **78 pytest tests**. Tests that use the database build a temporary
+The latest local run passed **81 pytest tests**. Tests that use the database build a temporary
 synthetic database. The screenshot below records the earlier 69-test run on Prayogshala.
 
 | Category | Required | Delivered |

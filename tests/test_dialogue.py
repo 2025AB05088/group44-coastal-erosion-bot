@@ -122,6 +122,20 @@ def test_multiple_dates_clear_an_earlier_timestamp(seeded_db):
     assert reply.startswith("[SUCCESS]")
 
 
+def test_compact_time_reply_keeps_date_after_invalid_time(seeded_db):
+    replies, state = chat("CE-02 cliff top 18.3 m yesterday", "2460")
+    assert "What time on" in replies[0] and "1040" in replies[0]
+    assert "That time is invalid" in replies[1] and "1040" in replies[1]
+    assert count_obs() == 20
+
+    reply, state = handle_turn("1000", state)
+    assert reply.startswith("[SUCCESS]")
+    saved = db.get_observation(state["last_obs_id"])
+    measured_at = datetime.fromisoformat(saved["time"]).astimezone(local_tz())
+    assert measured_at.date() == datetime.now(local_tz()).date() - timedelta(days=1)
+    assert (measured_at.hour, measured_at.minute) == (10, 0)
+
+
 def test_ambiguous_station_asks_which_one(seeded_db):
     replies, state = chat("CE-01 or CE-02 shoreline 40 m", "CE-01")
     assert "more than one station" in replies[0]

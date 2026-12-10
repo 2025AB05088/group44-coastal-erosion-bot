@@ -92,6 +92,8 @@ is carried across a clock-time clarification, and an invalid or conflicting date
 replacement. The slots reset after an observation is saved.
 Date patterns accept relative dates such as `yesterday`, numeric dates and written-out dates such as
 `November 30` or `30 Nov 2026`. A written-out date without a year uses the current local year.
+Four-digit times work after `at` in a field note or as a standalone reply to a time question.
+The same hour and minute checks apply to both `1040` and `10:40`.
 
 ## Validation rules
 

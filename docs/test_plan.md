@@ -1,9 +1,9 @@
 # Test Plan & Results (D4)
 
-Run everything with `pytest -v` (78 tests). Tests that use SQLite build temporary synthetic databases.
+Run everything with `pytest -v` (81 tests). Tests that use SQLite build temporary synthetic databases.
 Run `python -m src.demo` to generate the six use-case transcripts.
 
-The updated 78-test suite passed locally on 10 Dec 2026. The earlier Prayogshala screenshot shows
+The updated 81-test suite passed locally on 10 Dec 2026. The earlier Prayogshala screenshot shows
 the 69-test run.
 
 ## Scenario, multi-turn, negative and recovery tests
@@ -23,6 +23,7 @@ the 69-test run.
 | R1 | Graceful recovery | — | Database raises an exception during save | FAILED, "Nothing was saved", chat continues | As expected | ✅ | `test_R1_database_crash_reports_failed_and_saves_nothing` |
 | R2 | Graceful recovery | — | Database returns "database is locked" | FAILED, no SUCCESS claimed | As expected | ✅ | `test_R2_database_locked_returns_failed_status` |
 | N5 | Timestamp validation | UC6 | Impossible numeric or written-out date, invalid clock, two times, or conflicting dates | Ask for clarification, keep known fields and wait before saving | As expected | ✅ | `test_invalid_date_requires_an_explicit_date_before_saving`, `test_written_out_invalid_date_cannot_be_saved_as_today`, `test_clock_clarification_keeps_the_given_date`, `test_multiple_dates_clear_an_earlier_timestamp` |
+| T7 | Four-digit times | UC2 | Field note with `at 1040`, or a time reply of `2460` then `1000` | Read valid times as 10:40 and 10:00, ask again after 2460, keep the date already given | As expected | ✅ | `test_compact_clock_after_at`, `test_compact_time_reply_keeps_date_after_invalid_time` |
 | R3 | Data preservation | — | Start with stale tides in a database containing a saved observation and report | Extend tide coverage and preserve existing data and audit entries | As expected | ✅ | `test_startup_refresh_preserves_existing_data` |
 
 Module tests: 30 NLU sentences + unit conversion (M2, `test_nlu.py`), schema/seed/tide/DB (M3, `test_data.py`),
@@ -43,7 +44,7 @@ one test per validation rule + report workflow (M4, `test_validation.py`).
 | Flag precision / recall | Re-validate 20 seeded records (16 good, 4 deliberately bad) | Precision 100%, recall 100% |
 | Task success rate | Use cases completed / attempted (`python -m src.demo`) | 6/6 |
 | Avg. clarification turns | Questions about missing or ambiguous observation fields before each save in the recorded replay | 4 questions across 7 saves, about 0.57 per save |
-| Test suite runtime | Full local `pytest` run, including temporary DB setup | About 2 s for 78 tests |
+| Test suite runtime | Full local `pytest` run, including temporary DB setup | About 2 s for 81 tests |
 
 ## Known defects / limitations
 - Rules-based NLU: unusual phrasing ("the sea edge sat at forty metres") is not understood; the bot asks for the missing slots instead.

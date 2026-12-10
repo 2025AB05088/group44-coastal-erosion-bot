@@ -88,7 +88,7 @@ def _ask(state, slot: str, prefix: str = "") -> str:
     if slot == "time" and state.get("needs_date"):
         question = "What date and time was this measured? (e.g. 'yesterday 07:15' or '2026-11-30 07:15')"
     elif slot == "time" and state["pending_date"]:
-        question = f"What time on {date.fromisoformat(state['pending_date']):%d %b}? (e.g. 10:40)"
+        question = f"What time on {date.fromisoformat(state['pending_date']):%d %b}? (e.g. 10:40 or 1040)"
     have = _summary(state["slots"])
     return f"{prefix}{'Got it: ' + have + '. ' if have and not prefix else ''}{question}"
 

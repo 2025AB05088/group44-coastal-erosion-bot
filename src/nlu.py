@@ -19,6 +19,8 @@ STATION_RE = re.compile(r"\b(?:ce|station)\s*[-_]?\s*(\d{1,2})\b")
 VALUE_RE = re.compile(rf"(?<![\w:.\-])({_NUM})\s*({_UNIT_RE})\b")
 BARE_NUMBER_RE = re.compile(rf"^\s*({_NUM})\s*$")
 CLOCK_RE = re.compile(r"(?<![\w:])(\d{1,2})(?::(\d{1,2})\s*(am|pm)?|\s*(am|pm))\b")
+AT_COMPACT_CLOCK_RE = re.compile(rf"\b(at\s+)(\d{{2}})(\d{{2}})(?![\w:/+-]|\.\d|\s*(?:{_UNIT_RE})\b)")
+BARE_COMPACT_CLOCK_RE = re.compile(r"^(\d{2})(\d{2})$")
 DATE_RE = re.compile(r"\b(today|yesterday|this morning|\d{4}-\d{2}-\d{2}|\d{1,2}/\d{1,2}/\d{4})\b")
 _MONTH_NAMES = ("january", "february", "march", "april", "may", "june", "july", "august", "september",
                 "october", "november", "december")
@@ -110,8 +112,12 @@ def _time(t: str, context: dict, ambiguous: dict) -> tuple[str | None, str | Non
     if "date" in ambiguous:
         return None, None, None, True
 
+    # Only treat four bare digits as a clock in a time reply or after "at".
+    clock_text = AT_COMPACT_CLOCK_RE.sub(r"\1\2:\3", t)
+    if context.get("awaiting") == "time":
+        clock_text = BARE_COMPACT_CLOCK_RE.sub(r"\1:\2", clock_text)
     try:
-        clocks = [_clock(match) for match in CLOCK_RE.finditer(t)]
+        clocks = [_clock(match) for match in CLOCK_RE.finditer(clock_text)]
     except ValueError:
         return None, day, "That time is invalid.", context.get("needs_date", False) and day is None
     if is_now:

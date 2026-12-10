@@ -92,6 +92,24 @@ def test_written_out_dates(message, expected):
     assert parse(message, CTX)["time"] == expected
 
 
+def test_compact_clock_after_at():
+    valid = parse("CE-03 shoreline 42.7 m at 1040 today", CTX)
+    assert valid["time"] == "2026-11-28T10:40:00+05:30"
+    assert valid["value"] == 42.7
+
+    invalid = parse("CE-03 shoreline 42.7 m at 2460 today", CTX)
+    assert invalid["time"] is None and invalid["time_error"] == "That time is invalid."
+
+
+def test_compact_clock_leaves_dates_and_values_intact():
+    iso_date = parse("CE-03 shoreline 42.7 m at 2026-11-26 10:40", CTX)
+    assert iso_date["time"] == "2026-11-26T10:40:00+05:30"
+
+    measurement = parse("CE-03 shoreline at 1000 cm", CTX)
+    assert measurement["value"] == 1000 and measurement["time"] is None
+    assert parse("1000", {**CTX, "awaiting": "value"})["value"] == 1000
+
+
 def test_unit_conversion():
     assert to_metres(4270, "cm") == 42.7
     assert to_metres(150, "mm") == 0.15

@@ -92,7 +92,7 @@ bot> [PENDING_APPROVAL] Field report #1 is on hold: 1 open flag(s). ...
 
 ## 7. Tests
 ```bash
-pytest -v      # 78 tests: scenarios, multi-turn, negative, recovery, module tests
+pytest -v      # 81 tests: scenarios, multi-turn, negative, recovery, module tests
 ```
 Results, metrics and limitations: [docs/test_plan.md](docs/test_plan.md).
 
