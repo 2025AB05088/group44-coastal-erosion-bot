@@ -110,13 +110,15 @@ own temporary database, so its sample readings and reports are isolated from the
 ### 2.4 Dialogue state
 ```python
 {"session_id": "...", "slots": {"station": "CE-01", "type": "shoreline", "value": 40.1, "unit": "m"},
- "awaiting": "time", "pending_date": None, "needs_date": False, "last_obs_id": None,
+ "awaiting": "time", "pending_date": None, "needs_date": False, "pending_clock": None, "last_obs_id": None,
  "history": ["Shoreline 40.1 m", "CE-01"]}
 ```
 The app keeps this state in `st.session_state` and shows it in the sidebar. Short answers fill the
 requested field, and `last_obs_id` is the default target of corrections and resolutions. When a user
 gives two possible times, the bot keeps any valid date and asks for the correct time. An invalid or
 conflicting date requires an explicit replacement before the bot can save the reading.
+For phrases such as "2 days ago" or "last Monday", the bot keeps the clock time and asks for the date.
+A discard command that names a station must match the selected saved reading.
 
 ### 2.5 Technology decisions
 
@@ -302,7 +304,7 @@ Screenshot 4: UC6, negative cases
 
 ## 4. Testing, evaluation and limitations (D4)
 
-The latest local run passed **81 pytest tests**. Tests that use the database build a temporary
+The latest local run passed **86 pytest tests**. Tests that use the database build a temporary
 synthetic database. The screenshot below records the earlier 69-test run on Prayogshala.
 
 | Category | Required | Delivered |
@@ -331,7 +333,9 @@ station CE-99) it replies FAILED with the reason and saves nothing.
 - Rules-based NLU misses unusual phrasing.
 - Tides are synthetic and thresholds illustrative.
 - Supervisor review is simulated (no REJECTED path yet).
-- SQLite is single-user with no authentication, and only the last observation or `#id` can be corrected.
+- SQLite is single-user with no authentication.
+- Saved observations support corrections to the measurement value only. To change the station,
+  measurement type, date or time, discard the observation by ID and log it again.
 
 ## 5. Individual contributions (D5)
 

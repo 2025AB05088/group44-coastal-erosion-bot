@@ -24,7 +24,9 @@ QUESTIONS = {
 HELP = ("I log coastal-erosion field observations and check them before they go into a field report.\n"
         "• Log: 'CE-03 shoreline 42.7 m at 10:40 today' (I'll ask for anything missing)\n"
         "• History: 'history CE-03'\n"
-        "• Fix a flagged reading: 'correct it to 41.2 m', 'note: <reason>' or 'discard'\n"
+        "• Change a saved value: 'correct it to 41.2 m'. To replace a station, date, time or measurement type, "
+        "discard the old reading by ID and log it again.\n"
+        "• Resolve a flagged reading: 'note: <reason>' or 'discard #<id>'.\n"
         "• Report: 'submit report'. It is accepted only when no flags are open.\n"
         "Every action is labelled SUCCESS, SIMULATED, FAILED or PENDING_APPROVAL.")
 RESOLVE_HINT = ("Reply 'note: <reason>' to keep it with an explanation, 'discard' to remove it, "
@@ -33,7 +35,8 @@ RESOLVE_HINT = ("Reply 'note: <reason>' to keep it with an explanation, 'discard
 
 def new_state() -> dict:
     return {"session_id": str(uuid.uuid4()), "slots": {}, "history": [],
-            "awaiting": None, "pending_date": None, "needs_date": False, "last_obs_id": None}
+            "awaiting": None, "pending_date": None, "needs_date": False, "pending_clock": None,
+            "last_obs_id": None}
 
 
 def handle_turn(user_text: str, state: dict) -> tuple[str, dict]:
@@ -44,7 +47,7 @@ def handle_turn(user_text: str, state: dict) -> tuple[str, dict]:
         log.info("turn session=%s intent=%s parsed=%s", state["session_id"], parsed["intent"],
                  {k: parsed[k] for k in REQUIRED_SLOTS})
         handler = ROUTES.get(parsed["intent"], _fill_and_save)
-        if parsed["intent"] == "correct_value" and state["slots"]:
+        if parsed["intent"] == "correct_value" and state["slots"] and parsed["target_id"] is None:
             handler = _fill_and_save  # "actually 41.2 m" while still collecting -> just replace the slot
         reply = handler(parsed, state)
     except Exception as exc:  # the chat must never crash or claim false success
@@ -86,7 +89,10 @@ def _ask(state, slot: str, prefix: str = "") -> str:
     state["awaiting"] = slot
     question = QUESTIONS[slot].format(value=state["slots"].get("value"))
     if slot == "time" and state.get("needs_date"):
-        question = "What date and time was this measured? (e.g. 'yesterday 07:15' or '2026-11-30 07:15')"
+        if clock := state.get("pending_clock"):
+            question = f"What date was the {clock} reading taken? Please give the calendar date or say 'yesterday'."
+        else:
+            question = "What date and time was this measured? (e.g. 'yesterday 07:15' or '2026-11-30 07:15')"
     elif slot == "time" and state["pending_date"]:
         question = f"What time on {date.fromisoformat(state['pending_date']):%d %b}? (e.g. 10:40 or 1040)"
     have = _summary(state["slots"])
@@ -107,6 +113,7 @@ def _fill_and_save(parsed, state):
     slots = state["slots"]
     ambiguity = parsed["ambiguous"]
     state["needs_date"] = parsed["needs_date"]
+    state["pending_clock"] = parsed["pending_clock"]
     if parsed["date"]:
         state["pending_date"] = parsed["date"]
     elif parsed["needs_date"] or parsed["time"]:
@@ -144,7 +151,7 @@ def _fill_and_save(parsed, state):
     value_m = units.to_metres(slots["value"], slots["unit"])
     obs = {"station": slots["station"], "time": slots["time"], "type": slots["type"], "value_m": value_m}
     converted = f" (from {slots['value']:g} {slots['unit']})" if slots["unit"] != "m" else ""
-    state.update(slots={}, awaiting=None, pending_date=None, needs_date=False)
+    state.update(slots={}, awaiting=None, pending_date=None, needs_date=False, pending_clock=None)
 
     tide_ctx = tide.get_tide(obs["station"], obs["time"])
     flags = validation.validate(obs, tide_ctx, db.recent_observations(obs["station"], limit=20))
@@ -178,6 +185,17 @@ def _correct(parsed, state):
     obs, error = _target(parsed, state)
     if error:
         return error
+    mentioned = {k: parsed[k] for k in ("station", "type", "time") if parsed[k] is not None}
+    if "time" in mentioned:
+        mentioned["time"] = db.to_utc_iso(mentioned["time"])
+    metadata_differs = any(value != obs[key] for key, value in mentioned.items())
+    if (metadata_differs or parsed["date"] or parsed["time_error"]
+            or parsed["ambiguous"].keys() & {"station", "type", "time", "date"}):
+        return (f"[{Status.FAILED}] Only the measurement value of saved observation #{obs['id']} can be corrected. "
+                "To change its station, measurement type, date or time, "
+                f"use 'discard #{obs['id']}' and log the corrected reading.")
+    if parsed["value"] is None or parsed["unit"] is None:
+        return f"What is the corrected value for #{obs['id']}? Give one number and unit, e.g. 'correct it to 41.2 m'."
     new_value = units.to_metres(parsed["value"], parsed["unit"])
     candidate = {**obs, "value_m": new_value}
     tide_ctx = tide.get_tide(obs["station"], obs["time"])
@@ -190,10 +208,16 @@ def _correct(parsed, state):
 
 
 def _resolve(parsed, state):
+    discard = parsed["action"] == "discard"
+    if discard and "station" in parsed["ambiguous"]:
+        return f"[{Status.FAILED}] More than one station was mentioned. Use 'discard #<id>' to select a reading."
     obs, error = _target(parsed, state)
     if error:
         return error
-    if parsed["action"] == "discard":
+    if discard:
+        if parsed["station"] and parsed["station"] != obs["station"]:
+            return (f"[{Status.FAILED}] Observation #{obs['id']} is at {obs['station']}. "
+                    f"Use 'discard #<id>' for the {parsed['station']} reading you meant.")
         done = db.discard_observation(obs["id"])
         if done["status"] != Status.SUCCESS:
             return f"[{Status.FAILED}] Could not discard #{obs['id']}: {done['reason']}."

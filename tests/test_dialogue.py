@@ -83,6 +83,24 @@ def test_invalid_date_requires_an_explicit_date_before_saving(seeded_db):
     assert datetime.fromisoformat(saved["time"]).astimezone(local_tz()).date() == yesterday
 
 
+@pytest.mark.parametrize(("messages", "hour"), [
+    (["CE-01 cliff top 12.3 m 2 days ago at 13:00"], 13),
+    (["CE-01 cliff top 12.3 m", "last monday 10:00"], 10),
+])
+def test_unsupported_relative_date_asks_for_date_and_keeps_clock(seeded_db, messages, hour):
+    replies, state = chat(*messages)
+    assert f"What date was the {hour}:00 reading taken?" in replies[-1]
+    assert count_obs() == 20
+
+    observed_on = datetime.now(local_tz()).date() - timedelta(days=2)
+    reply, state = handle_turn(observed_on.isoformat(), state)
+    assert reply.startswith("[SUCCESS] Saved observation")
+    saved = db.get_observation(state["last_obs_id"])
+    measured_at = datetime.fromisoformat(saved["time"]).astimezone(local_tz())
+    assert measured_at.date() == observed_on
+    assert (measured_at.hour, measured_at.minute) == (hour, 0)
+
+
 def test_written_out_invalid_date_cannot_be_saved_as_today(seeded_db):
     replies, state = chat("CE-02 cliff top 18.3 m", "November 32", "November 32 14:40", "14:40")
     assert "date is invalid" in replies[1] and "date is invalid" in replies[2]
@@ -92,8 +110,6 @@ def test_written_out_invalid_date_cannot_be_saved_as_today(seeded_db):
     now = datetime.now(local_tz())
     date_only = f"November 30, {now.year - 1}"
     reply, state = handle_turn(date_only, state)
-    assert "What time on 30 Nov" in reply
-    reply, state = handle_turn("14:40", state)
     assert reply.startswith("[SUCCESS]") and f"30 Nov {now.year - 1} 14:40" in reply
 
 
@@ -168,6 +184,47 @@ def test_resolve_without_observation_fails(seeded_db):
 def test_cannot_edit_other_sessions_records(seeded_db):
     (reply,), _ = chat("discard #1")
     assert reply.startswith("[FAILED]") and "another session" in reply
+
+
+def test_discard_requires_a_matching_station(seeded_db):
+    _, state = chat("CE-03 cliff top 12.3 m yesterday 08:00")
+    earlier = state["last_obs_id"]
+    _, state = chat("CE-01 cliff top 12.3 m yesterday 08:00", state=state)
+    latest = state["last_obs_id"]
+    assert earlier is not None and latest is not None and earlier != latest
+
+    replies, state = chat("discard CE-03 reading", f"discard #{latest} CE-03",
+                          "discard CE-01 or CE-03", state=state)
+    assert all(reply.startswith("[FAILED]") for reply in replies)
+    assert f"#{latest} is at CE-01" in replies[0]
+    assert db.get_observation(latest)["status"] != "DISCARDED"
+    assert db.get_observation(earlier)["status"] != "DISCARDED"
+
+    (reply,), _ = chat(f"discard #{earlier} CE-03", state=state)
+    assert reply.startswith("[SUCCESS] Discarded")
+    assert db.get_observation(earlier)["status"] == "DISCARDED"
+    assert db.get_observation(latest)["status"] != "DISCARDED"
+
+
+def test_saved_station_correction_does_not_start_a_new_reading(seeded_db):
+    _, state = chat("CE-01 cliff top 12.3 m yesterday 08:00")
+    obs_id = state["last_obs_id"]
+    replies, state = chat("actually the station was CE-02",
+                          "actually the station was CE-02 and the value was 11.5 m", state=state)
+    assert all(reply.startswith("[FAILED] Only the measurement value") for reply in replies)
+    assert state["slots"] == {} and count_obs() == 21
+    assert db.get_observation(obs_id)["station"] == "CE-01"
+    assert db.get_observation(obs_id)["value_m"] == 12.3
+
+    (reply,), _ = chat("correct CE-01 to 11.5 m", state=state)
+    assert reply.startswith("[SUCCESS] Corrected")
+    assert db.get_observation(obs_id)["value_m"] == 11.5
+
+
+def test_unsaved_station_can_still_be_corrected(seeded_db):
+    replies, state = chat("CE-01 cliff top 12.3 m", "actually the station was CE-02", "yesterday 08:00")
+    assert replies[-1].startswith("[SUCCESS] Saved observation")
+    assert db.get_observation(state["last_obs_id"])["station"] == "CE-02"
 
 
 # --- R1-R2: graceful recovery ---

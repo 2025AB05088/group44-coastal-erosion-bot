@@ -55,3 +55,4 @@
 2026-12-10 23:35:51,237 INFO coastal turn session=2037876d-d85d-4591-a2f9-e22033852477 intent=resolve_flag parsed={'station': None, 'time': None, 'type': None, 'value': None, 'unit': None}
 2026-12-10 23:37:24,629 INFO coastal turn session=26cdf9bd-c7c5-4a3e-a6f8-c036ef76941a intent=log_observation parsed={'station': 'CE-03', 'time': None, 'type': 'shoreline', 'value': 42.7, 'unit': 'm'}
 2026-12-10 23:37:29,941 INFO coastal turn session=26cdf9bd-c7c5-4a3e-a6f8-c036ef76941a intent=unknown parsed={'station': None, 'time': None, 'type': None, 'value': None, 'unit': None}
+2026-12-10 23:46:46,909 INFO coastal turn session=6822c159-a57f-4972-96f9-91d733461b54 intent=log_observation parsed={'station': 'CE-03', 'time': '2026-12-10T10:40:00+05:30', 'type': 'shoreline', 'value': 42.7, 'unit': 'm'}

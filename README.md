@@ -92,7 +92,7 @@ bot> [PENDING_APPROVAL] Field report #1 is on hold: 1 open flag(s). ...
 
 ## 7. Tests
 ```bash
-pytest -v      # 81 tests: scenarios, multi-turn, negative, recovery, module tests
+pytest -v      # 86 tests: scenarios, multi-turn, negative, recovery, module tests
 ```
 Results, metrics and limitations: [docs/test_plan.md](docs/test_plan.md).
 
@@ -128,6 +128,10 @@ window from about 30 days ago to 2 days ahead and 20 example observations.
 
 ## 10. Limitations
 - Rules-based NLU: unusual phrasing is not understood (the bot asks for missing details instead).
+- Relative dates such as "2 days ago" and "last Monday" require clarification. The bot keeps the
+  time already given and asks for the date.
+- Only the measurement value can be edited after saving. To change the station, measurement type,
+  date or time, discard the reading by ID and log it again.
 - Synthetic stations and tides. Plausibility thresholds are illustrative, not field-calibrated.
 - Supervisor review is SIMULATED. There is no reviewer screen and no real notification in Phase I.
 - Single-user SQLite with no authentication.

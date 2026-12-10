@@ -82,7 +82,8 @@ The demo uses a separate temporary database.
  "slots": {"station", "time", "type", "value", "unit"},   # what is known so far
  "awaiting": "time",            # slot the bot just asked for (lets "10:40" or "cm" be understood)
  "pending_date": "2026-11-27",  # a date given without a time
- "needs_date": False,           # an invalid or conflicting date requires an explicit date
+ "needs_date": False,           # date needs clarification
+ "pending_clock": None,         # a valid clock time kept while the bot asks for the date
  "last_obs_id": 12,             # target of "correct it to ...", "note: ...", "discard"
  "history": [...]}              # user messages
 ```
@@ -92,8 +93,13 @@ is carried across a clock-time clarification, and an invalid or conflicting date
 replacement. The slots reset after an observation is saved.
 Date patterns accept relative dates such as `yesterday`, numeric dates and written-out dates such as
 `November 30` or `30 Nov 2026`. A written-out date without a year uses the current local year.
+For phrases such as `2 days ago` or `last Monday`, the bot keeps the clock time and asks for the date.
 Four-digit times work after `at` in a field note or as a standalone reply to a time question.
 The same hour and minute checks apply to both `1040` and `10:40`.
+
+Saved readings support edits to the measurement value. To change another field, discard the saved
+reading by ID and log it again. If a discard command includes a station, it must match the selected
+reading.
 
 ## Validation rules
 

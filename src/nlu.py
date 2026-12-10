@@ -7,6 +7,7 @@ Phase I runs with the optional LLM API fallback (LLM_ENABLED in .env) disabled.
 """
 
 import re
+from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta
 
 from src.schemas import REQUIRED_SLOTS, local_tz, now_utc
@@ -22,6 +23,13 @@ CLOCK_RE = re.compile(r"(?<![\w:])(\d{1,2})(?::(\d{1,2})\s*(am|pm)?|\s*(am|pm))\
 AT_COMPACT_CLOCK_RE = re.compile(rf"\b(at\s+)(\d{{2}})(\d{{2}})(?![\w:/+-]|\.\d|\s*(?:{_UNIT_RE})\b)")
 BARE_COMPACT_CLOCK_RE = re.compile(r"^(\d{2})(\d{2})$")
 DATE_RE = re.compile(r"\b(today|yesterday|this morning|\d{4}-\d{2}-\d{2}|\d{1,2}/\d{1,2}/\d{4})\b")
+_WEEKDAY = r"(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday)"
+UNSUPPORTED_DATE_RE = re.compile(
+    rf"\b(?:(?:last|next|this|previous|on)\s+)?{_WEEKDAY}\b"
+    r"|\b(?:last|next|this|previous)\s+(?:week|month|year|mon|tue|wed|thu|fri|sat|sun)\b"
+    r"|\b(?:minutes?|hours?|days?|weeks?|months?|years?)\s+ago\b"
+    r"|\b(?:tomorrow|day before yesterday|the other day)\b"
+)
 _MONTH_NAMES = ("january", "february", "march", "april", "may", "june", "july", "august", "september",
                 "october", "november", "december")
 _MONTH_NUMBER = {alias: number for number, name in enumerate(_MONTH_NAMES, start=1)
@@ -96,21 +104,35 @@ def _clock(match: re.Match) -> str:
     return time(hour, int(match[2] or 0)).isoformat(timespec="minutes")
 
 
-def _time(t: str, context: dict, ambiguous: dict) -> tuple[str | None, str | None, str | None, bool]:
-    """Return timestamp, date to carry forward, input error, and whether an explicit date is required."""
+@dataclass(frozen=True)
+class _ParsedTime:
+    timestamp: str | None = None
+    date_only: str | None = None
+    error: str | None = None
+    needs_date: bool = False
+    pending_clock: str | None = None
+
+
+def _time(t: str, context: dict, ambiguous: dict) -> _ParsedTime:
+    """Resolve the timestamp or return the part that can be carried into a clarification."""
     tz = local_tz()
     now_local = (context.get("now") or now_utc()).astimezone(tz).replace(second=0, microsecond=0)
     is_now = bool(NOW_RE.search(t))
+    unsupported_date = bool(UNSUPPORTED_DATE_RE.search(t))
+    pending_clock = context.get("pending_clock")
     try:
         dates = [_date(text, now_local.date()).isoformat() for text in DATE_RE.findall(t)]
         dates.extend(_named_date(match, now_local.year).isoformat() for match in NAMED_DATE_RE.finditer(t))
     except ValueError:
-        return None, None, "That date is invalid.", True
+        return _ParsedTime(error="That date is invalid.", needs_date=True, pending_clock=pending_clock)
     if is_now:
         dates.append(now_local.date().isoformat())
     day = _one(dates, "date", ambiguous)
     if "date" in ambiguous:
-        return None, None, None, True
+        return _ParsedTime(needs_date=True, pending_clock=pending_clock)
+    if unsupported_date:
+        day = None
+    needs_date = day is None and (unsupported_date or context.get("needs_date", False))
 
     # Only treat four bare digits as a clock in a time reply or after "at".
     clock_text = AT_COMPACT_CLOCK_RE.sub(r"\1\2:\3", t)
@@ -119,18 +141,25 @@ def _time(t: str, context: dict, ambiguous: dict) -> tuple[str | None, str | Non
     try:
         clocks = [_clock(match) for match in CLOCK_RE.finditer(clock_text)]
     except ValueError:
-        return None, day, "That time is invalid.", context.get("needs_date", False) and day is None
+        return _ParsedTime(date_only=day, error="That time is invalid.", needs_date=needs_date)
     if is_now:
         clocks.append(now_local.strftime("%H:%M"))
     clock = _one(clocks, "time", ambiguous)
+    if unsupported_date:
+        return _ParsedTime(error="I couldn't determine the date from that phrase.",
+                           needs_date=True, pending_clock=clock)
+    if "time" in ambiguous:
+        return _ParsedTime(date_only=day, needs_date=needs_date)
+    if day and clock is None:
+        clock = pending_clock
     if clock is None:
-        return None, day, None, context.get("needs_date", False) and day is None
+        return _ParsedTime(date_only=day, needs_date=needs_date, pending_clock=pending_clock)
     if day is None:
-        if context.get("needs_date"):
-            return None, None, "I still need the observation date.", True
+        if needs_date:
+            return _ParsedTime(error="I still need the observation date.", needs_date=True, pending_clock=clock)
         day = context.get("pending_date") or now_local.date().isoformat()
     timestamp = datetime.fromisoformat(f"{day}T{clock}").replace(tzinfo=tz)
-    return timestamp.isoformat(), None, None, False
+    return _ParsedTime(timestamp=timestamp.isoformat())
 
 
 def _one(options: list, slot: str, ambiguous: dict):
@@ -172,10 +201,10 @@ def parse(text: str, context: dict) -> dict:
         value = float(m[1])  # The bot asked for the value and will ask for the unit next.
     if unit is None and awaiting == "unit":
         unit = normalise_unit(t)
-    time_iso, date_only, time_error, needs_date = _time(t, context, ambiguous)
+    parsed_time = _time(t, context, ambiguous)
 
-    out = {"station": station, "time": time_iso, "type": measure_type, "value": value, "unit": unit}
-    has_slot = any(v is not None for v in out.values()) or date_only is not None
+    out = {"station": station, "time": parsed_time.timestamp, "type": measure_type, "value": value, "unit": unit}
+    has_details = any(v is not None for v in out.values()) or parsed_time.date_only or ambiguous or parsed_time.error
 
     note, action = None, None
     if DISCARD_RE.search(t):
@@ -184,11 +213,11 @@ def parse(text: str, context: dict) -> dict:
         intent, action, note = "resolve_flag", "note", note_match[2].strip()
     elif SUBMIT_RE.search(t):
         intent = "submit_report"
-    elif CORRECT_RE.search(t) and value is not None:
+    elif CORRECT_RE.search(t) and (has_details or target is not None):
         intent = "correct_value"
-    elif HISTORY_RE.search(t) and value is None:
+    elif value is None and HISTORY_RE.search(UNSUPPORTED_DATE_RE.sub(" ", t)):
         intent = "query_history"
-    elif has_slot or ambiguous or time_error:
+    elif has_details:
         intent = "log_observation"
     elif HELP_RE.search(t):
         intent = "help"
@@ -199,9 +228,10 @@ def parse(text: str, context: dict) -> dict:
         "intent": intent,
         **out,
         "missing": [s for s in REQUIRED_SLOTS if out[s] is None],
-        "date": date_only,
-        "time_error": time_error,
-        "needs_date": needs_date,
+        "date": parsed_time.date_only,
+        "time_error": parsed_time.error,
+        "needs_date": parsed_time.needs_date,
+        "pending_clock": parsed_time.pending_clock,
         "ambiguous": ambiguous,
         "target_id": target,  # The observation number the user gave, such as "#12".
         "action": action,  # Only set for resolve_flag, to "discard" or "note".
