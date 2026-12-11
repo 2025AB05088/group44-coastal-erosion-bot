@@ -100,3 +100,11 @@ def test_report_blocked_then_accepted_after_resolution(seeded_db):
     accepted = submit_report("s1")
     assert accepted["status"] == Status.SUCCESS and accepted["report_status"] == "ACCEPTED"
     assert accepted["open_flags"] == []
+
+
+def test_report_stays_on_hold_when_a_note_targets_an_impossible_value(seeded_db):
+    saved = db.save_observation(obs(value_m=4000.0), OK_TIDE,
+                                [{"rule": "RANGE", "severity": "flag", "message": "x"}], "s-range")
+    assert db.resolve_observation(saved["id"], "ok")["status"] == Status.FAILED
+    held = submit_report("s-range")
+    assert held["status"] == Status.PENDING_APPROVAL and held["open_flags"][0]["rule"] == "RANGE"

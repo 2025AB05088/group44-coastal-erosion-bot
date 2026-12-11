@@ -1,6 +1,4 @@
-"""Tide-context tool: tide level at a station and time, from the (synthetic) tide table.
-
-"""
+"""Tide-context tool: tide level at a station and time, from the (synthetic) tide table."""
 import sqlite3
 from contextlib import closing
 from datetime import datetime

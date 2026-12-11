@@ -29,7 +29,7 @@ HELP = ("I log coastal-erosion field observations and check them before they go 
         "• Resolve a flagged reading: 'note: <reason>' or 'discard #<id>'.\n"
         "• Clear an unfinished reading: 'cancel reading', 'cancel' or 'never mind'.\n"
         "• Report: 'submit report'. It is accepted only when no flags are open.\n"
-        "Every action is labelled SUCCESS, SIMULATED, FAILED or PENDING_APPROVAL.")
+        "Every backend outcome is labelled SUCCESS, SIMULATED, FAILED or PENDING_APPROVAL.")
 RESOLVE_HINT = ("Reply 'note: <reason>' to keep it with an explanation, 'discard' to remove it, "
                 "or send the corrected value (e.g. 'correct it to 41.2 m').")
 
@@ -41,7 +41,8 @@ def new_state() -> dict:
 
 
 def handle_turn(user_text: str, state: dict) -> tuple[str, dict]:
-    """Process one user message and return (reply, state). Never raises."""
+    """Process one user message and return (reply, state). Exceptions become a FAILED reply."""
+    state["turn_writes"] = []  # database writes finished in this turn, so a later error is reported honestly
     try:
         state["history"].append(user_text)
         parsed = nlu.parse(user_text, state)
@@ -66,7 +67,12 @@ def handle_turn(user_text: str, state: dict) -> tuple[str, dict]:
         reply = handler(parsed, state)
     except Exception as exc:  # the chat must never crash or claim false success
         log.exception("turn failed")
-        reply = f"[{Status.FAILED}] Sorry, something went wrong ({exc}). Nothing was saved. Please try again."
+        if done := state.get("turn_writes"):
+            reply = (f"[{Status.FAILED}] Sorry, something went wrong ({exc}) after {', '.join(done)}. "
+                     "Check the station history before sending it again.")
+        else:
+            reply = f"[{Status.FAILED}] Sorry, something went wrong ({exc}). Nothing was saved. Please try again."
+    state.pop("turn_writes", None)
     return reply, state
 
 
@@ -137,6 +143,12 @@ def _cancel_draft(parsed, state):
     return "I cleared the unfinished reading."
 
 
+def _skip_save(parsed, state):
+    _clear_draft(state)
+    state["pending_correction"] = None
+    return "OK, I did not save that reading. Nothing is pending."
+
+
 def _fill_and_save(parsed, state):
     slots = state["slots"]
     ambiguity = parsed["ambiguous"]
@@ -195,7 +207,9 @@ def _fill_and_save(parsed, state):
         return f"[{Status.FAILED}] Could not save {_describe(obs)}: {saved['reason']}. Nothing was saved. Please send it again."
     state["last_obs_id"] = saved["id"]
     if saved.get("already_saved"):
-        return f"This reading is already saved as observation #{saved['id']}: {_describe(obs)}."
+        return (f"[{Status.SUCCESS}] Already saved as observation #{saved['id']}: {_describe(obs)}. "
+                "No new observation was added.")
+    state["turn_writes"].append(f"observation #{saved['id']} was saved")
     kind = "as FLAGGED" if flags else "as CLEAN"
     return (f"[{Status.SUCCESS}] Saved observation #{saved['id']} {kind}: {_describe(obs)}{converted}.\n"
             f"{_tide_line(tide_ctx)}\n{_flags_block(flags)}")
@@ -251,6 +265,7 @@ def _correct(parsed, state):
     saved = db.update_observation(obs["id"], new_value, flags, reason="user correction")
     if saved["status"] != Status.SUCCESS:
         return f"[{Status.FAILED}] Correction not saved: {saved['reason']}."
+    state["turn_writes"].append(f"observation #{obs['id']} was corrected")
     return (f"[{Status.SUCCESS}] Corrected #{obs['id']}: {obs['value_m']:.2f} m -> {new_value:.2f} m "
             f"(old value kept in the audit log).\n{_flags_block(flags)}")
 
@@ -315,7 +330,7 @@ def _history(parsed, state):
                 f"Use 'history {station}' to see them.")
     rows = db.recent_observations(station, limit=5)
     if not rows:
-        return f"No observations recorded for {station} yet."
+        return f"[{Status.SUCCESS}] No observations recorded for {station} yet."
     lines = []
     for o in rows:
         tide_txt = f", tide {o['tide_m']:.2f} m" if o["tide_m"] is not None else ""
@@ -339,6 +354,7 @@ def _submit(parsed, state):
     result = report.submit_report(state["session_id"])
     if result["status"] == Status.FAILED:
         return f"[{Status.FAILED}] Report not submitted: {result['reason']}."
+    state["turn_writes"].append(f"field report #{result['report_id']} was saved")
     if result["status"] == Status.SUCCESS:
         return (f"[{Status.SUCCESS}] Field report #{result['report_id']} ACCEPTED "
                 f"with {result['observations']} observation(s).")
@@ -350,4 +366,5 @@ def _submit(parsed, state):
 
 
 ROUTES = {"help": _help, "submit_report": _submit, "query_history": _history,
-          "correct_value": _correct, "resolve_flag": _resolve, "cancel_draft": _cancel_draft}
+          "correct_value": _correct, "resolve_flag": _resolve, "cancel_draft": _cancel_draft,
+          "skip_save": _skip_save}

@@ -3,7 +3,7 @@
 The parser uses deterministic rules and regular expressions that can be tested
 without a network connection or GPU. It reads times in the team's local time
 zone (TIMEZONE in .env) and returns ISO 8601 timestamps with an offset.
-Phase I runs with the optional LLM API fallback (LLM_ENABLED in .env) disabled.
+Phase I makes no LLM calls. The LLM_* settings in .env are reserved for Phase II.
 """
 
 import re
@@ -76,7 +76,8 @@ CORRECTION_NUMBER_RE = re.compile(
     rf"^(?:(?:please )?(?:correct|change|update|fix)\b.*?\bto"
     rf"|actually|(?:actually )?(?:it )?should be)\s+({_NUM})[.!]?$"
 )
-DISCARD_RE = re.compile(r"^\s*(discard|delete|drop|remove)\b")
+DISCARD_RE = re.compile(r"^\s*(discard|delete|drop|remove)\b(?!\s+(?:nothing|none|no|not)\b)")
+NO_SAVE_RE = re.compile(r"\b(?:do not|don't|dont|never|no need to)\s+(?:save|log|record|store)\b")
 CANCEL_RE = re.compile(r"(?:cancel(?: (?:the |this )?(?:draft|reading|observation))?|never ?mind)[.!]?")
 _NOTE_START = r"^\s*(?:add\s+(?:a\s+)?)?note"
 NOTE_RE = re.compile(rf"{_NOTE_START}\b(?:\s+#\s*{_TARGET_NUMBER})?[\s:,-]*(.*)$",
@@ -267,6 +268,8 @@ def parse(text: str, context: dict) -> dict:
         intent = "submit_report"
     elif CANCEL_RE.fullmatch(t):
         intent = "cancel_draft"
+    elif NO_SAVE_RE.search(t):
+        intent = "skip_save"
     elif correction_reply or (is_correction and (has_details or target is not None or invalid_target)):
         intent = "correct_value"
     elif value is None and HISTORY_RE.search(UNSUPPORTED_DATE_RE.sub(" ", t)):

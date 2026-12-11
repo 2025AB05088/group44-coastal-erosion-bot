@@ -53,7 +53,7 @@ st.set_page_config(page_title="Group 44 - Coastal-Erosion Field Coordinator", pa
 st.title("Coastal-Erosion Field Coordinator")
 st.caption("Group 44: log, check and report shoreline, cliff-top and beach-elevation readings.")
 st.markdown("Status labels: :green-badge[SUCCESS] saved, :blue-badge[SIMULATED] notice only, "
-            ":orange-badge[PENDING_APPROVAL] report on hold, :red-badge[FAILED] nothing saved")
+            ":orange-badge[PENDING_APPROVAL] report on hold, :red-badge[FAILED] failed or not confirmed")
 
 try:
     if seed.ensure_ready():

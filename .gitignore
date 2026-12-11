@@ -15,10 +15,6 @@ venv/
 # Jupyter / Prayogshala
 .ipynb_checkpoints/
 
-# Downloaded model weights / caches
-models/
-.cache/
-
 # OS / editor
 .DS_Store
 Thumbs.db

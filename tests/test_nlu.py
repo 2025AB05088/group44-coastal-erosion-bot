@@ -119,3 +119,10 @@ def test_unit_conversion():
     assert to_metres(10, "ft") == 3.048
     assert to_metres(5, "furlongs") is None  # unknown unit is never guessed
     assert normalise_unit("Metres") == "m"
+
+
+def test_negated_discard_and_save_are_not_commands():
+    assert parse("discard nothing", CTX)["intent"] != "resolve_flag"
+    assert parse("discard #12", CTX)["action"] == "discard"
+    assert parse("CE-01 shoreline 40.6 m yesterday 06:30 do not save", CTX)["intent"] == "skip_save"
+    assert parse("don't log this: CE-01 shoreline 40.6 m", CTX)["intent"] == "skip_save"

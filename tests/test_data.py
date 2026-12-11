@@ -125,3 +125,11 @@ def test_resolve_needs_open_flags(seeded_db):
     obs = {"station": "CE-01", "time": "2026-11-28T10:40:00+05:30", "type": "shoreline", "value_m": 40.2}
     clean = db.save_observation(obs, {}, [], "s1")
     assert db.resolve_observation(clean["id"], "why")["status"] == Status.FAILED
+
+
+def test_note_cannot_resolve_an_impossible_value(seeded_db):
+    obs = {"station": "CE-06", "time": "2026-11-28T10:00:00+05:30", "type": "cliff_top", "value_m": 1180.0}
+    saved = db.save_observation(obs, {}, [{"rule": "RANGE", "severity": "flag", "message": "x"}], "s1")
+    result = db.resolve_observation(saved["id"], "ok")
+    assert result["status"] == Status.FAILED and "RANGE" in result["reason"]
+    assert db.get_observation(saved["id"])["status"] == "FLAGGED"

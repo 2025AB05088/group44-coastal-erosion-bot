@@ -1,7 +1,8 @@
 """SQLite data layer: schema, connection, read/write helpers, audit log.
 
 All timestamps are stored as ISO 8601 strings in UTC. All lengths are metres.
-Every write also adds an audit_log row, and every function returns a Status instead of raising.
+Every write also adds an audit_log row. Write functions return a Status dict and turn database errors
+into FAILED. Read functions return rows and can raise sqlite3.Error.
 """
 import json
 import os
@@ -42,7 +43,7 @@ CREATE TABLE IF NOT EXISTS observations (
 CREATE TABLE IF NOT EXISTS field_reports (
     id               INTEGER PRIMARY KEY AUTOINCREMENT,
     session_id       TEXT NOT NULL,
-    status           TEXT NOT NULL,             -- PENDING_APPROVAL | ACCEPTED | REJECTED
+    status           TEXT NOT NULL,             -- PENDING_APPROVAL | ACCEPTED (REJECTED reserved for Phase II)
     observation_ids  TEXT NOT NULL,             -- JSON list
     created_at       TEXT DEFAULT CURRENT_TIMESTAMP
 );
@@ -144,7 +145,7 @@ def session_observations(session_id: str) -> list[dict]:
     return [_row_to_obs(r) for r in rows]
 
 
-# ---------- writes (each returns a Status dict, never raises) ----------
+# ---------- writes (each returns a Status dict, database errors become FAILED) ----------
 
 def _write(action: str, fn, *, immediate: bool = False) -> dict:
     try:
@@ -160,7 +161,7 @@ def _write(action: str, fn, *, immediate: bool = False) -> dict:
             with closing(connect()) as conn, conn:
                 audit(conn, action, Status.FAILED, str(exc))
         except sqlite3.Error:
-            pass  # the database itself is unavailable; the caller still gets FAILED
+            pass  # the database itself is unavailable. The caller still gets FAILED
         return {"status": Status.FAILED, "reason": f"database error: {exc}"}
 
 
@@ -200,8 +201,19 @@ def update_observation(obs_id: int, value_m: float, flags: list[dict], reason: s
     return _write("correct_observation", update)
 
 
+NOTE_CANNOT_RESOLVE = {"RANGE", "FUTURE_TIME"}  # impossible values: only a correction or discard clears them
+
+
 def resolve_observation(obs_id: int, note: str) -> dict:
-    """Keep a flagged observation with the surveyor's explanation; its flags stop blocking the report."""
+    """Keep a flagged observation with the surveyor's explanation; its flags stop blocking the report.
+
+    RANGE and FUTURE_TIME flags cannot be resolved with a note.
+    """
+    obs = get_observation(obs_id)
+    blocking = sorted({f["rule"] for f in obs["flags"]} & NOTE_CANNOT_RESOLVE) if obs else []
+    if blocking:
+        return {"status": Status.FAILED,
+                "reason": f"{' and '.join(blocking)} cannot be resolved with a note. Send the corrected value or 'discard'"}
     def resolve(conn):
         conn.execute("UPDATE observations SET status = 'RESOLVED', note = ? WHERE id = ? AND status = 'FLAGGED'",
                      (note, obs_id))

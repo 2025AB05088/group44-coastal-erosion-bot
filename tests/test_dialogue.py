@@ -253,7 +253,7 @@ def test_exact_repeat_reuses_the_saved_id_even_with_different_units(seeded_db):
                           "CE-01 cliff top 4000 cm 24/02/2023 12:34")
     (saved,) = db.session_observations(state["session_id"])
     assert replies[0].startswith("[SUCCESS] Saved observation")
-    assert f"already saved as observation #{saved['id']}" in replies[1]
+    assert f"Already saved as observation #{saved['id']}" in replies[1]
     assert saved["status"] == "CLEAN"
 
 
@@ -406,3 +406,39 @@ def test_R2_database_locked_returns_failed_status(seeded_db, monkeypatch):
                         lambda *a, **k: {"status": Status.FAILED, "reason": "database is locked"})
     (reply,), _ = chat("CE-02 cliff top 18.3 m at 07:15 yesterday")
     assert reply.startswith("[FAILED] Could not save") and "SUCCESS" not in reply
+
+
+def test_error_after_a_save_names_the_saved_observation(seeded_db, monkeypatch):
+    def broken(flags):
+        raise RuntimeError("display error")
+    monkeypatch.setattr(dialogue, "_flags_block", broken)
+    before = count_obs()
+    replies, state = chat("CE-02 cliff top 18.3 m yesterday 07:15")
+    assert count_obs() == before + 1
+    assert replies[0].startswith(f"[{Status.FAILED}]") and "Nothing was saved" not in replies[0]
+    assert f"observation #{state['last_obs_id']} was saved" in replies[0]
+    assert "turn_writes" not in state
+
+
+def test_backend_replies_carry_a_status_label(seeded_db):
+    replies, _ = chat("CE-02 cliff top 18.3 m yesterday 07:15", "CE-02 cliff top 18.3 m yesterday 07:15",
+                      "history CE-05")
+    assert replies[1].startswith(f"[{Status.SUCCESS}] Already saved as observation #")
+    assert replies[2] == f"[{Status.SUCCESS}] No observations recorded for CE-05 yet."
+
+
+def test_negated_save_and_discard_change_nothing(seeded_db):
+    before = count_obs()
+    replies, state = chat("CE-01 shoreline 40.6 m yesterday 06:30 do not save")
+    assert count_obs() == before and "did not save" in replies[0] and not state["slots"]
+    replies, state = chat(f"CE-03 shoreline 42.7 m {yesterday_at('CE-03', low=False)}", "discard nothing")
+    assert "Discarded" not in replies[1]
+    assert db.get_observation(state["last_obs_id"])["status"] == "FLAGGED"
+
+
+def test_note_cannot_accept_an_impossible_value(seeded_db):
+    replies, _ = chat("CE-06 cliff top 1180 m yesterday 10:00", "note: ok", "submit report",
+                      "correct it to 11.8 m", "submit report")
+    assert replies[1].startswith(f"[{Status.FAILED}]") and "RANGE" in replies[1]
+    assert replies[2].startswith(f"[{Status.PENDING_APPROVAL}]")
+    assert "ACCEPTED" in replies[4]

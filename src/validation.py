@@ -1,7 +1,8 @@
 """Validation rules engine: flag inconsistent measurements before a report is accepted.
 
 Each rule is a function (obs, tide, history) -> flag dict or None, e.g.
-    {"rule": "TIDE_WINDOW", "severity": "flag", "message": "Shoreline taken at 1.9 m tide (limit 1.0 m)"}
+    {"rule": "TIDE_WINDOW", "severity": "flag",
+     "message": "shoreline measured at 1.9 m tide; the survey protocol requires tide <= 1.0 m."}
 
 obs:     {"id"?: int, "station": "CE-03", "time": ISO with offset, "type": "shoreline", "value_m": 42.7}
 tide:    the result of tide.get_tide()
@@ -14,10 +15,10 @@ from src.schemas import Status, now_utc
 
 # Plausible values in metres per measurement type (outside = probably a unit mix-up or typo).
 RANGES = {"shoreline": (0.0, 300.0), "cliff_top": (0.0, 100.0), "beach_elevation": (-3.0, 10.0)}
-TIDE_LIMIT_M = 1.0                       # shoreline and beach profiles are surveyed at low water only
+TIDE_LIMIT_M = 1.0                       # team-defined low-water threshold on the synthetic datum
 TIDE_DEPENDENT = {"shoreline", "beach_elevation"}
-MAX_CHANGE_M_PER_DAY = 2.0               # faster change than this needs a second look
-MAX_CHANGE_M = 5.0                       # ...and never more than this between two readings
+MAX_CHANGE_M_PER_DAY = 2.0               # screening threshold: faster change is flagged for review
+MAX_CHANGE_M = 5.0                       # cap on the allowed change, however long the gap
 DUPLICATE_WINDOW = timedelta(minutes=10)
 FUTURE_GRACE = timedelta(minutes=5)
 

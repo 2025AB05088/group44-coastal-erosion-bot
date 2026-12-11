@@ -2,6 +2,8 @@
 
 **Conversational AI (S1-26_AIMLCZG521): Assignment 1, Phase I, Group 44**
 
+**Domain:** coastal geomorphology field surveys (shoreline, cliff-top and beach-profile monitoring).
+
 | Member | Name | Registration No. | Module |
 |---|---|---|---|
 | M1 | Adithya P L V S | 2025AB05088 | Conversation & UI |
@@ -21,7 +23,7 @@ Field surveyors need to match coastal measurements to the correct station, time 
 submitting a report. This assistant collects field notes in Streamlit or the terminal, asks for
 missing details, normalises units, checks the tide and records observations in SQLite. It flags
 inconsistent readings and holds reports with unresolved flags. Phase I uses synthetic tide data
-and a simulated supervisor notice. The evaluation covers six conversation scenarios and 103
+and a simulated supervisor notice. The evaluation covers six conversation scenarios and 110
 automated tests.
 
 ---
@@ -41,16 +43,30 @@ until the field report is compiled, the surveyor may have left the site and cann
 A conversational coordinator that a surveyor messages in plain language from the field. It extracts
 the observation, asks only for what is missing, looks up the tide at that station and time, runs
 consistency rules, saves the observation as CLEAN or FLAGGED, and holds a field report while any flag
-is open. Every action is labelled SUCCESS, SIMULATED, FAILED or PENDING_APPROVAL.
+is open. Every backend outcome is labelled SUCCESS, SIMULATED, FAILED or PENDING_APPROVAL.
 
 | Item | Description |
 |---|---|
 | Target users | Field surveyors (log readings), field supervisors (review held reports), data managers (clean data) |
-| Benefits | Errors caught on site while they can still be re-measured, consistent units and time zone, and an audit trail |
-| Objectives | Natural-language logging, multi-turn clarification, tide alignment, rule-based flagging and a report gate |
+| Benefits | Designed to flag likely errors before the surveyor leaves the site (not measured in Phase I), consistent units and time zone, and an audit trail |
+| Measurable objectives | At least 95% field-extraction accuracy on the test sentences, 100% recall of seeded bad readings, at most one question per missing field, and no report accepted while a flag is open |
 | Boundaries (Phase I) | Synthetic stations and tides, no real sensors, SIMULATED supervisor notification, single user |
 
-### 1.3 Conversation scenarios
+### 1.3 Functional requirements
+
+| ID | Requirement | Measurable target | Evidence |
+|---|---|---|---|
+| FR1 | Extract station, measurement type, value, unit and time from a free-text note | At least 95% field accuracy | `test_extraction_accuracy_metric` |
+| FR2 | Ask one question per missing or ambiguous field and never re-ask a supplied field | No re-asked field in T2 and T6 | T2, T6 |
+| FR3 | Convert lengths to metres and times to UTC, and display them in IST | 150 cm saved as 1.50 m | UC5, `test_nlu.py` |
+| FR4 | Look up the tide for the station and time, and return FAILED for an unknown station or offline gauge | CE-05 gives FAILED and a TIDE_UNAVAILABLE flag | T1, N3, `test_data.py` |
+| FR5 | Apply six validation rules and save each reading as CLEAN or FLAGGED | 100% recall on seeded bad records | `test_validation.py` |
+| FR6 | Hold a report while any flag is open (PENDING_APPROVAL with a SIMULATED notice) and accept it once all flags are resolved. RANGE and FUTURE_TIME flags need a correction or discard | No report accepted with an open or impossible-value flag | T5, N15 |
+| FR7 | Correct, note or discard a saved reading and keep the old value in the audit log | Old value present in `audit_log` | T4 |
+| FR8 | Label every backend outcome SUCCESS, SIMULATED, FAILED or PENDING_APPROVAL, and never claim an outcome that did not happen | No false or missing label in R1, R2, R4, N16 | R1, R2, R4, N16 |
+| FR9 | Show the latest five readings for a station | History lists the readings with their status | UC4 |
+
+### 1.4 Conversation scenarios
 
 | # | Scenario | User input | Expected behaviour | Output | Success criteria |
 |---|---|---|---|---|---|
@@ -106,6 +122,31 @@ sequenceDiagram
     end
 ```
 
+**Pipeline stages**
+
+| Stage | Used in Phase I? | Module / function | What it does |
+|---|---|---|---|
+| Input preprocessing | Yes | `nlu.parse` (patterns for station, number, unit, date and clock), `units.to_metres`, `schemas.local_tz` | Reads "station 2" as CE-02, "1830 cm" as 18.30 m and "yesterday 07:15" as an ISO time with the +05:30 offset, and lists missing and ambiguous fields |
+| Retrieval | No document retrieval or RAG (planned for Phase II). Two structured lookups | `tide.get_tide` (tide table), `db.recent_observations` (station history) | Supplies the tide level and the earlier readings the validation rules need |
+| Model / intent handling | Rules only, no ML model and no LLM | `nlu.parse` | Chooses one of nine intents: `log_observation`, `correct_value`, `resolve_flag`, `query_history`, `submit_report`, `cancel_draft`, `skip_save`, `help`, `unknown` |
+| Application logic | Yes | `dialogue.handle_turn` and its routes, `validation.validate` (six rules), `report.submit_report` | Fills slots, runs the tide lookup and validation, then saves, corrects, resolves or gates the report |
+| State persistence | Yes | Session: the state dict in `st.session_state` (in memory for the CLI). Long term: SQLite tables `stations`, `tide_readings`, `observations`, `field_reports`, `audit_log` | Session state keeps the slots, the pending question and the last observation. SQLite keeps the data and an audit row for every write |
+| Response generation | Templates, no text generation | `dialogue._ask`, `_summary`, `_tide_line`, `_flags_block`, and `app.to_markdown` | Builds each reply from fixed templates with a status label on every backend outcome. The Streamlit app shows each label as a coloured badge |
+
+**Module interfaces**
+
+| Module (owner) | Function | Input | Output |
+|---|---|---|---|
+| `nlu.py` (Vineet) | `parse(text, context)` | User text, dialogue state | Intent, observation fields, missing and ambiguous slots, date, timestamp error and action details |
+| `units.py` (Vineet) | `to_metres(value, unit)` | Number, unit | Metres, or None for an unknown unit |
+| `tide.py` (Namita) | `get_tide(station_id, time_iso)` | Station, ISO time | `{status: SUCCESS, tide_m, trend}` or `{status: FAILED, reason}` |
+| `db.py` (Namita) | `save_observation`, `update_observation`, `resolve_observation`, `discard_observation`, `save_report` | Observation, flags, session | `{status, ...}`. Database errors in these writes return FAILED |
+| `db.py` (Namita) | `recent_observations`, `session_observations`, `get_observation` | Station, session or ID | Rows as dicts |
+| `validation.py` (Akash) | `validate(obs, tide, history)` | Observation in metres, tide, earlier rows | List of flags (empty means clean) |
+| `report.py` (Akash) | `submit_report(session_id)` | Session ID | `{status, report_status, open_flags, notification}` |
+| `dialogue.py` (Adithya) | `handle_turn(text, state)` | User text, state | `(reply, state)`. An exception becomes a FAILED reply that names any write already finished |
+| `data/seed.py` (Namita) | `ensure_ready()` | Configured SQLite path, current time | Whether missing synthetic data was added |
+
 ### 2.3 Data flow and storage
 All times are converted to UTC for storage and shown in the team's time zone (IST). All lengths are
 stored in metres. Every write (save, correct, resolve, discard, submit) adds an `audit_log` row with its
@@ -141,7 +182,7 @@ Repeating an identical reading in the same session returns the original observat
 | UI | Streamlit + CLI fallback | Flask, Gradio | Chat widgets and session state built in, and the CLI works when a port cannot be opened | Limited layout control |
 | Storage | SQLite | PostgreSQL, JSON | Zero setup, file-based, supports in-place tide refresh | Single writer |
 | NLU | Rules and regex | LLM-only extraction | Deterministic, testable, offline, no GPU or key | Less flexible with unusual phrasing |
-| LLM | Optional API fallback (Gemini `gemini-3.5-flash-lite`), off in Phase I | Local model on Prayogshala GPU | Nothing to download, can be added behind `LLM_ENABLED` | Needs internet, key, cost |
+| LLM | None in Phase I. The `LLM_*` settings in `.env` are reserved for a Phase II API fallback (Gemini `gemini-3.5-flash-lite`) | Local model on Prayogshala GPU | Nothing to download for Phase II | Needs internet, key, cost |
 | Tide data | Synthetic tide table | Live tide API | Reproducible, no external dependency | Not real tides |
 | Testing | pytest, fresh temp DB per test | unittest | Isolated, repeatable | Each test rebuilds the database, so the suite takes 2 to 4 s |
 
@@ -149,7 +190,7 @@ Repeating an identical reading in the same session returns the original observat
 
 | Module | Owner | Key points |
 |---|---|---|
-| `dialogue.py`, `app.py`, `cli.py`, `demo.py` | Adithya | Intent routing, slot filling with one question at a time, ambiguity questions, and correction, note and discard of flagged readings. The whole turn is wrapped so any exception becomes `[FAILED] ... Nothing was saved`, and the sidebar shows memory |
+| `dialogue.py`, `app.py`, `cli.py`, `demo.py` | Adithya | Intent routing, slot filling with one question at a time, ambiguity questions, and correction, note and discard of flagged readings. The whole turn is wrapped so any exception becomes `[FAILED]`, naming any write that had already finished, and the sidebar shows memory |
 | `nlu.py`, `units.py`, `schemas.py` | Vineet | Extracts stations, measurements and units, normalises lengths to metres, and checks numeric and written-out dates and clocks before saving. Conflicting timestamps trigger a clarification |
 | `db.py`, `tide.py`, `data/seed.py` | Namita | Five-table SQLite schema, UTC storage, audit log, in-place tide refresh and linear tide interpolation with a 1 h gap limit. FAILED for unknown station, offline gauge or no data |
 | `validation.py`, `report.py` | Akash | Six rules (future time, range with cm hint, tide window ≤ 1.0 m, tide unavailable, jump > 2 m/day capped at 5 m, duplicate within 10 min). The report is held while any flag is open |
@@ -318,23 +359,50 @@ Screenshot 4: UC6, negative cases
 
 ## 4. Testing, evaluation and limitations (D4)
 
-The local run on 11 December 2026 passed **103 pytest tests**. Tests that use the database build a
-temporary synthetic database. The screenshot below records the earlier 69-test run on Prayogshala.
+The final run passed **110 pytest tests** ([log](../evidence/logs/pytest_final.txt)). Tests that use the
+database build a temporary synthetic database. Screenshot 5 below is an earlier Prayogshala run
+(8 December 2026, 69 tests), taken before the later fixes and regression tests were added.
 
 | Category | Required | Delivered |
 |---|---|---|
 | Scenario tests | ≥ 5 | Six recorded use cases and pytest coverage of the main dialogue paths |
-| Negative / edge tests | ≥ 2 | N1 to N13, covering parsing, retries, draft state, command targeting, historical validation, report confirmation and follow-up safety |
+| Negative / edge tests | ≥ 2 | N1 to N16, covering parsing, retries, draft state, command targeting, historical validation, report confirmation, follow-up safety, negated commands, impossible values and status labels |
 | Multi-turn memory | ≥ 1 | T2 (value given first, never re-asked), ambiguity follow-up |
-| Graceful recovery | ≥ 1 | R1 (DB exception), R2 (DB locked), tide-unavailable path |
+| Graceful recovery | ≥ 1 | R1 (DB exception), R2 (DB locked), R4 (error after a completed save), tide-unavailable path |
 
-| Metric | Result |
-|---|---|
-| Field-extraction accuracy (30 team-written test sentences, 83 fields) | 100% |
-| Flag precision / recall (20 seeded records, 4 bad) | 100% / 100% |
-| Task success rate (UC1 to UC6) | 6 / 6 |
-| Average clarification turns per observation saved in the replay | 0.57 (4 questions across 7 saves) |
-| Full test run time (local, includes database setup) | 3.01 s |
+**Functional tests (expected and actual results)**
+
+| ID | Type | Input | Expected | Actual output | Pass |
+|---|---|---|---|---|---|
+| T1 | Scenario (UC1) | "CE-02 cliff top 18.3 m at 07:15 yesterday" | Saved CLEAN with tide | "[SUCCESS] Saved observation #21 as CLEAN ... Tide 2.67 m (falling) [SUCCESS]" | Yes |
+| T2 | Multi-turn (UC2) | "Shoreline 40.1 m" → "CE-01" → "yesterday 13:20" | Station and time asked once each, value not re-asked | "Which station was this?", then "Got it: CE-01, shoreline, 40.1 m. What time was it measured?", then "[SUCCESS] Saved observation #22 as CLEAN" | Yes |
+| T3 | Scenario (UC3) | Shoreline at yesterday's high water | TIDE_WINDOW flag | "[SUCCESS] Saved observation #23 as FLAGGED ... TIDE_WINDOW: shoreline measured at 2.71 m tide" | Yes |
+| T4 | Scenario (UC4) | "CE-06 cliff top 1180 m ..." → "correct it to 11.8 m" | RANGE with cm hint, then a clean correction with the old value audited | RANGE and JUMP raised, then "[SUCCESS] Corrected #24: 1180.00 m -> 11.80 m (old value kept in the audit log). No flags" | Yes |
+| T5 | Scenario (UC3/UC5) | Flagged reading → "submit report" → note → "submit report" | Held, then accepted | "[PENDING_APPROVAL] Field report #1 is on hold: 1 open flag(s)" and "[SIMULATED] Supervisor notified", then "[SUCCESS] Field report #2 ACCEPTED" | Yes |
+| T6 | Ambiguity | "CE-01 or CE-02 shoreline 40 m" | Asks which station | "You mentioned more than one station (CE-01, CE-02). Which one is right?" | Yes |
+| N1 | Negative | "asdf ###" | Clarifying reply, no crash | "Sorry, I didn't understand that. Type 'help' to see what I can do." | Yes |
+| N2 | Negative | "What did CE-99 record last week?" | FAILED with reason, nothing saved | "[FAILED] CE-99 is not a registered station (known: CE-01, ... CE-06)." Row count unchanged | Yes |
+| N3 | Unavailable tool | CE-05 shoreline reading (gauge offline) | Tide FAILED shown, TIDE_UNAVAILABLE flag | "Tide lookup [FAILED]: tide gauge at CE-05 is offline (no tide data)" and saved as FLAGGED | Yes |
+| N5 | Invalid input | "CE-02 cliff top 18.3 m November 32 14:40" | Asks for a valid date, saves nothing | "[FAILED] That date is invalid. What date and time was this measured?" | Yes |
+| N12 | Negation | "don't submit the report" | No report created | "The report is still unsubmitted. To confirm submission, type 'submit report'." | Yes |
+| N14 | Negation | "discard nothing" after a flagged reading, and "CE-01 shoreline 40.6 m yesterday 06:30 do not save" | Nothing discarded or saved | "Sorry, I didn't understand that. Type 'help' ..." (reading stays FLAGGED), and "OK, I did not save that reading. Nothing is pending." Row count unchanged | Yes |
+| N15 | Invalid resolution | "CE-06 cliff top 1180 m ..." → "note: ok" → "submit report" | Note refused, report held | "[FAILED] Could not save the note: RANGE cannot be resolved with a note. Send the corrected value or 'discard'.", then "[PENDING_APPROVAL]" | Yes |
+| N16 | Status labels | The same reading sent twice, and "history CE-05" with no rows | Both replies labelled | "[SUCCESS] Already saved as observation #21 ... No new observation was added." and "[SUCCESS] No observations recorded for CE-05 yet." | Yes |
+| R1 | Failed operation | Database raises an exception during save | FAILED, nothing saved, chat continues | "[FAILED] Sorry, something went wrong (disk I/O error). Nothing was saved. Please try again." Row count unchanged, "help" still answered | Yes |
+| R2 | Failed operation | Database returns "database is locked" | FAILED, no SUCCESS claimed | "[FAILED] Could not save CE-02 cliff top 18.30 m ...: database is locked. Nothing was saved. Please send it again." | Yes |
+| R4 | Failed operation | An error after the observation was written | FAILED that names the saved observation | "[FAILED] Sorry, something went wrong (display error) after observation #21 was saved. Check the station history before sending it again." Row count +1 | Yes |
+
+The full table of 27 test IDs and the pytest test behind each one is in [docs/test_plan.md](../docs/test_plan.md).
+
+**Evaluation metrics**
+
+| Metric | How measured | Result | Why this metric fits the application |
+|---|---|---|---|
+| Field-extraction accuracy | Correct fields ÷ checked fields on 30 team-written sentences (no held-out set) | 83/83 = 100% | Every later step uses the extracted station, value, unit and time. One wrong field saves a wrong record that still looks valid (FR1, FR3) |
+| Flag precision / recall | Re-validate 20 seeded records: TP 4, FP 0, FN 0, TN 16 | 100% / 100% | Recall: a bad reading must not reach a field report. Precision: false alarms train surveyors to ignore flags (FR5) |
+| Task success rate | UC1 to UC6 replayed with `python -m src.demo`, each judged against its success criterion in Section 1.4 | 6/6 | Checks the end-to-end flows a surveyor needs, not just single functions (FR1 to FR8) |
+| Clarification questions per saved observation | Questions about missing or ambiguous fields ÷ observations saved in the replay | 4 ÷ 7 = 0.57 | Surveyors type in the field, so each question costs time. It should be 0 for a complete note and 1 per missing field otherwise (FR2) |
+| Test-suite pass rate (not response latency) | Full `pytest` run at the final commit, including temporary database setup | 110/110 passed | Shows every requirement test still passes after each change. Run time is recorded in the log |
 
 The final local verification environment used Streamlit 1.68.0, python-dotenv 1.2.4,
 pytest 9.2.0 and tzdata 2026.6. The pinned requirements and
@@ -346,6 +414,16 @@ pytest 9.2.0 and tzdata 2026.6. The pinned requirements and
 instead of a guess. In T2 the value is given first and is not asked for again when the station and
 time follow. In N1 ("asdf ###") it asks the user to rephrase and points to help. In N2 (unknown
 station CE-99) it replies FAILED with the reason and saves nothing.
+
+**Defects found during testing and fixed:**
+
+| Defect | Fix | Regression test |
+|---|---|---|
+| A note resolved a RANGE flag, so a report with a 1180 m cliff reading was accepted | `db.resolve_observation` refuses notes for RANGE and FUTURE_TIME (Namita) | N15: `test_note_cannot_accept_an_impossible_value`, `test_note_cannot_resolve_an_impossible_value`, `test_report_stays_on_hold_when_a_note_targets_an_impossible_value` |
+| "discard nothing" discarded the latest reading | Negated discard is not read as a command (Vineet, `nlu.py`) | N14: `test_negated_discard_and_save_are_not_commands`, `test_negated_save_and_discard_change_nothing` |
+| A note ending "do not save" saved the reading | New `skip_save` intent (Vineet, `nlu.py`) clears the draft (Adithya, `dialogue.py`) | N14: same tests |
+| An error after a save replied "Nothing was saved" although the row existed | The turn records finished writes and names them in the FAILED reply (Adithya, `dialogue.py`) | R4: `test_error_after_a_save_names_the_saved_observation` |
+| A repeated reading and an empty history reply had no status label | Both now start with [SUCCESS] (Adithya, `dialogue.py`) | N16: `test_backend_replies_carry_a_status_label` |
 
 **Limitations:** 
 - Rules-based NLU misses unusual phrasing.

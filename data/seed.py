@@ -2,8 +2,8 @@
 
 Tides: semi-diurnal sine wave (period 12.42 h, mean 1.2 m, amplitude 1.5 m) + small noise, every 15 min,
 from 30 days ago to 2 days ahead, so "today" and "yesterday" always have tide data.
-Observations: a short clean history per station plus deliberately BAD records (labelled in seed_label)
-that the validation rules must catch
+Observations: a short clean history per station plus deliberately bad records (labelled in seed_label)
+that the validation rules must catch.
 """
 import json
 import math
@@ -22,7 +22,7 @@ load_dotenv()
 from src import db  # noqa: E402
 from src.schemas import local_tz  # noqa: E402
 
-RANDOM_SEED = 44  # fixed seed -> identical noise pattern on every run (reproducibility)
+RANDOM_SEED = 44  # fixed seed: the same noise for the same run date (tide times follow the clock)
 EPOCH = datetime(2026, 1, 1, tzinfo=timezone.utc)
 PERIOD_H, MEAN_M, AMPLITUDE_M = 12.42, 1.2, 1.5
 STEP = timedelta(minutes=15)
