@@ -56,3 +56,10 @@
 2026-12-10 23:37:24,629 INFO coastal turn session=26cdf9bd-c7c5-4a3e-a6f8-c036ef76941a intent=log_observation parsed={'station': 'CE-03', 'time': None, 'type': 'shoreline', 'value': 42.7, 'unit': 'm'}
 2026-12-10 23:37:29,941 INFO coastal turn session=26cdf9bd-c7c5-4a3e-a6f8-c036ef76941a intent=unknown parsed={'station': None, 'time': None, 'type': None, 'value': None, 'unit': None}
 2026-12-10 23:46:46,909 INFO coastal turn session=6822c159-a57f-4972-96f9-91d733461b54 intent=log_observation parsed={'station': 'CE-03', 'time': '2026-12-10T10:40:00+05:30', 'type': 'shoreline', 'value': 42.7, 'unit': 'm'}
+2026-12-11 00:38:52,965 INFO coastal turn session=238444d6-4970-419d-a9ad-7263e270956c intent=log_observation parsed={'station': 'CE-03', 'time': '2026-12-11T10:40:00+05:30', 'type': 'shoreline', 'value': 42.7, 'unit': 'm'}
+2026-12-11 00:48:25,945 INFO coastal turn session=238444d6-4970-419d-a9ad-7263e270956c intent=correct_value parsed={'station': 'CE-03', 'time': '2026-12-11T00:48:00+05:30', 'type': None, 'value': 950.0, 'unit': 'cm'}
+2026-12-11 00:48:48,801 INFO coastal turn session=238444d6-4970-419d-a9ad-7263e270956c intent=correct_value parsed={'station': 'CE-03', 'time': '2026-12-11T00:48:00+05:30', 'type': None, 'value': 950.0, 'unit': 'cm'}
+2026-12-11 00:49:01,626 INFO coastal turn session=238444d6-4970-419d-a9ad-7263e270956c intent=log_observation parsed={'station': 'CE-03', 'time': None, 'type': None, 'value': 950.0, 'unit': 'cm'}
+2026-12-11 00:49:08,455 INFO coastal turn session=238444d6-4970-419d-a9ad-7263e270956c intent=log_observation parsed={'station': None, 'time': '2026-12-11T00:49:00+05:30', 'type': None, 'value': None, 'unit': None}
+2026-12-11 00:49:14,702 INFO coastal turn session=238444d6-4970-419d-a9ad-7263e270956c intent=log_observation parsed={'station': None, 'time': None, 'type': 'cliff_top', 'value': None, 'unit': None}
+2026-12-11 00:49:55,770 INFO coastal turn session=ef3b0851-c2c7-468a-9332-5324db926d7d intent=log_observation parsed={'station': 'CE-02', 'time': None, 'type': None, 'value': 10.0, 'unit': 'cm'}
