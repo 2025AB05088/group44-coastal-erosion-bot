@@ -50,7 +50,7 @@ evidence/           Prayogshala screenshots, conversation transcripts and logs
 ```
 
 ## 4. Prerequisites
-- Python **3.10+**
+- Python **3.12 recommended**. The pinned Streamlit release requires Python 3.11 or later.
 - Git
 - No GPU and no API key needed (the optional LLM fallback is off in Phase I).
 
@@ -115,8 +115,8 @@ Use a GitHub fine-grained token as the password when pushing. Never save it in a
 ## 9. Reproducibility
 | Item | Value |
 |---|---|
-| Python | 3.10+ (record the Prayogshala version from `python --version`) |
-| Libraries | `pip freeze > evidence/logs/pip_freeze.txt` |
+| Python | 3.12 in the archived Prayogshala evidence. Final local verification used Python 3.12.16 on macOS. |
+| Libraries | Direct dependencies are pinned in [requirements.txt](requirements.txt). [Local pip freeze](evidence/logs/pip_freeze_local.txt) records the full environment used for final verification. |
 | LLM | None called in Phase I (rules-based NLU). Planned fallback: Google Gemini `gemini-3.5-flash-lite` via API, set in `.env` (`LLM_ENABLED=false`) |
 | Random seed (synthetic data) | 44 (tide noise), tide curve anchored to 2026-01-01 UTC |
 | Time zone | `TIMEZONE=Asia/Kolkata` (from `.env`) |

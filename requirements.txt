@@ -1,7 +1,7 @@
-# Runs on CPU (laptop or Prayogshala). Python 3.10+.
-streamlit>=1.50   # markdown status badges, width="stretch"
-python-dotenv>=1.0
-pytest>=8.0
-tzdata>=2024.1   # time-zone database for Windows and slim Linux images
+# CPU setup verified with Python 3.12.16. Streamlit requires Python 3.11+.
+streamlit==1.68.0
+python-dotenv==1.2.4
+pytest==9.2.0
+tzdata==2026.6
 
 # Optional LLM fallback via API (not used in Phase I): google-genai (Gemini) would be added here.

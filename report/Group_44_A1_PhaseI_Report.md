@@ -11,7 +11,18 @@
 
 **Repository:** https://github.com/2025AB05088/group44-coastal-erosion-bot
 
-**Environment:** BITS Prayogshala, Python `Python 3.12`
+**Demonstration:** [Open the Phase I recording](https://wilpbitspilaniacin0-my.sharepoint.com/personal/2025ab05263_wilp_bits-pilani_ac_in/_layouts/15/stream.aspx?id=%2Fpersonal%2F2025ab05263%5Fwilp%5Fbits%2Dpilani%5Fac%5Fin%2FDocuments%2FRecordings%2FGroup44%2DDemo%2D20261209%5F200717UTC%2DMeeting%20Recording%2Emp4&referrer=StreamWebApp%2EWeb&referrerScenario=AddressBarCopied%2Eview%2Ee5d75a7c%2D5071%2D46f9%2Daab1%2Dfedcc81861c2&ct=1796963675322&or=Teams%2DHL&ga=1) (institutional Microsoft sign-in required).
+
+**Environment:** BITS Prayogshala (Python 3.12). Final reproducibility check on macOS with Python 3.12.16.
+
+### Abstract
+
+Field surveyors need to match coastal measurements to the correct station, time and tide before
+submitting a report. This assistant collects field notes in Streamlit or the terminal, asks for
+missing details, normalises units, checks the tide and records observations in SQLite. It flags
+inconsistent readings and holds reports with unresolved flags. Phase I uses synthetic tide data
+and a simulated supervisor notice. The evaluation covers six conversation scenarios and 103
+automated tests.
 
 ---
 
@@ -323,7 +334,11 @@ temporary synthetic database. The screenshot below records the earlier 69-test r
 | Flag precision / recall (20 seeded records, 4 bad) | 100% / 100% |
 | Task success rate (UC1 to UC6) | 6 / 6 |
 | Average clarification turns per observation saved in the replay | 0.57 (4 questions across 7 saves) |
-| Full test run time (local, includes database setup) | 2.81 s |
+| Full test run time (local, includes database setup) | 3.01 s |
+
+The final local verification environment used Streamlit 1.68.0, python-dotenv 1.2.4,
+pytest 9.2.0 and tzdata 2026.6. The pinned requirements and
+[local package freeze](../evidence/logs/pip_freeze_local.txt) document that run.
 
 <img width="2547" height="1536" alt="image" src="https://github.com/user-attachments/assets/da533565-8920-44ef-b875-52afe4281db0" />
 
@@ -343,14 +358,18 @@ station CE-99) it replies FAILED with the reason and saves nothing.
 
 ## 5. Individual contributions (D5)
 
-| Member | Owned files | Demonstrated in video |
-|---|---|---|
-| Adithya | `src/dialogue.py`, `src/app.py`, `src/cli.py`, `src/demo.py`, `tests/test_dialogue.py`, README, architecture | Multi-turn chat, memory sidebar, recovery |
-| Vineet | `src/nlu.py`, `src/units.py`, `src/schemas.py`, `tests/test_nlu.py`, use cases | Messy text → fields, ambiguity, accuracy test |
-| Namita | `src/db.py`, `src/tide.py`, `data/seed.py`, `tests/conftest.py`, `tests/test_data.py` | Seed, tables, tide SUCCESS / FAILED, audit log |
-| Akash | `src/validation.py`, `src/report.py`, `tests/test_validation.py`, test plan | pytest, report held then accepted, precision/recall |
+| Team member | Technical contribution | Video segment | Commit evidence |
+|---|---|---|---|
+| Adithya P L V S | Dialogue and UI in `src/dialogue.py`, `src/app.py` and `src/cli.py`. Multi-turn memory and recovery. | 12:55 to 17:14 | [3566225](https://github.com/2025AB05088/group44-coastal-erosion-bot/commit/3566225) |
+| Puram Vineet | Parsing and units in `src/nlu.py` and `src/units.py`. Ambiguity and extraction tests. | 00:05 to 05:17 | [e84eb50](https://github.com/2025AB05088/group44-coastal-erosion-bot/commit/e84eb50) |
+| Dalvi Namita Vishnu Veena | SQLite, seed data and tide lookup in `src/db.py`, `data/seed.py` and `src/tide.py`. Successful and failed lookups. | 05:18 to 09:17 | [24b8586](https://github.com/2025AB05088/group44-coastal-erosion-bot/commit/24b8586) |
+| Singh Akash Arvind Maya | Validation and report workflow in `src/validation.py` and `src/report.py`. Tests for held and accepted reports. | 09:18 to 12:55 | [079f6ef](https://github.com/2025AB05088/group44-coastal-erosion-bot/commit/079f6ef) |
 
-**AI assistance:** Claude (Anthropic) was used to draft the skeleton and documentation. 
+See the [contribution declaration and technical challenges](../CONTRIBUTIONS.md) for each member.
+
+**AI assistance:** Claude (Anthropic) helped draft the project skeleton and initial documentation.
+Codex (OpenAI) helped reproduce and fix dialogue, parsing and data-handling bugs, add regression
+tests, review the submission evidence and generate this PDF.
 
 ## 6. Phase II plan
 Sensor-data integration (automatic tide and water-level feeds), trend visualisation of erosion per
@@ -358,3 +377,10 @@ station, retrieval of field-survey protocols with citations (RAG), an alert work
 reviewer screen (APPROVE / REJECT), and an optional LLM API fallback (Gemini `gemini-3.5-flash-lite`)
 for unusual phrasing. Free-tier prompts may be used by Google to improve its products, so the fallback
 would only receive synthetic data.
+
+## 7. References
+
+- BITS Pilani WILP. Conversational AI (S1-26_AIMLCZG521), Assignment 1, Phase I brief.
+- Streamlit documentation. [Chat elements](https://docs.streamlit.io/develop/api-reference/chat).
+- Python 3.12 documentation. [SQLite database interface](https://docs.python.org/3.12/library/sqlite3.html).
+- pytest documentation. [How to invoke pytest](https://docs.pytest.org/en/stable/how-to/usage.html).

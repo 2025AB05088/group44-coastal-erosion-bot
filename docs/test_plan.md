@@ -3,8 +3,8 @@
 Run everything with `pytest -v` (103 tests). Tests that use SQLite build temporary synthetic databases.
 Run `python -m src.demo` to generate the six use-case transcripts.
 
-The local run on 11 December 2026 passed all 103 tests in 2.81 s. The earlier Prayogshala screenshot
-shows the 69-test run.
+The local run on 11 December 2026 passed all 103 tests in 3.01 s with the pinned dependencies
+on Python 3.12.16. The earlier Prayogshala screenshot shows the 69-test run.
 
 ## Scenario, multi-turn, negative and recovery tests
 
@@ -52,7 +52,7 @@ one test per validation rule + report workflow (M4, `test_validation.py`).
 | Flag precision / recall | Re-validate 20 seeded records (16 good, 4 deliberately bad) | Precision 100%, recall 100% |
 | Task success rate | Use cases completed / attempted (`python -m src.demo`) | 6/6 |
 | Avg. clarification turns | Questions about missing or ambiguous observation fields before each save in the recorded replay | 4 questions across 7 saves, about 0.57 per save |
-| Test suite runtime | Full local `pytest` run, including temporary DB setup | 2.81 s for 103 tests |
+| Test suite runtime | Full local `pytest` run, including temporary DB setup | 3.01 s for 103 tests |
 
 ## Known defects / limitations
 - Rules-based NLU: unusual phrasing ("the sea edge sat at forty metres") is not understood; the bot asks for the missing slots instead.
