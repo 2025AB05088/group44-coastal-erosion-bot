@@ -1,10 +1,10 @@
 # Test Plan & Results (D4)
 
-Run everything with `pytest -v` (96 tests). Tests that use SQLite build temporary synthetic databases.
+Run everything with `pytest -v` (103 tests). Tests that use SQLite build temporary synthetic databases.
 Run `python -m src.demo` to generate the six use-case transcripts.
 
-The updated 96-test suite passed locally on 11 Dec 2026. The earlier Prayogshala screenshot shows
-the 69-test run.
+The local run on 11 December 2026 passed all 103 tests in 2.81 s. The earlier Prayogshala screenshot
+shows the 69-test run.
 
 ## Scenario, multi-turn, negative and recovery tests
 
@@ -31,6 +31,8 @@ the 69-test run.
 | N9 | Date and value parsing | — | Revise a draft clock, enter `31/11`, or supply a comma-formatted value | Keep the known date, reject the invalid date, and read the whole measurement or ask for clarification | As expected | ✅ | `test_draft_clock_changes_preserve_the_date`, `test_invalid_short_date_does_not_fall_back_to_today`, `test_grouped_measurement_keeps_the_whole_number` |
 | N10 | Command scope | — | Discard with conflicting selectors, request a time-filtered report, or submit with a draft open | Explain the available command and preserve the saved rows | As expected | ✅ | `test_discard_requires_one_id_and_matching_details`, `test_scope_requests_and_unfinished_draft_cannot_submit_a_partial_report` |
 | N11 | Historical validation | — | Log an older reading near a prior one, or look up an exact tide at the coverage boundary | Flag the possible double entry and return the recorded tide | As expected | ✅ | `test_historical_reading_checks_nearby_observations_even_with_newer_rows`, `test_tide_uses_an_exact_reading_at_the_end_of_coverage` |
+| N12 | Report confirmation | — | Ask about submission or say `don't submit the report` | Wait for a direct submission command | As expected | ✅ | `test_report_questions_and_negations_require_an_explicit_command` |
+| N13 | Follow-up safety | — | Malformed observation ID, `last night`, `last evening`, cancellation shorthand, or a correction without a unit | Preserve saved readings until a valid command or clarification is supplied | As expected | ✅ | `test_malformed_observation_references_never_fall_back_to_latest`, `test_last_night_and_evening_wait_for_explicit_date`, `test_cancel_shorthand_clears_only_the_unfinished_reading`, `test_unitless_correction_asks_for_unit_and_keeps_the_target` |
 
 Module tests: 30 NLU sentences + unit conversion (M2, `test_nlu.py`), schema/seed/tide/DB (M3, `test_data.py`),
 one test per validation rule + report workflow (M4, `test_validation.py`).
@@ -50,7 +52,7 @@ one test per validation rule + report workflow (M4, `test_validation.py`).
 | Flag precision / recall | Re-validate 20 seeded records (16 good, 4 deliberately bad) | Precision 100%, recall 100% |
 | Task success rate | Use cases completed / attempted (`python -m src.demo`) | 6/6 |
 | Avg. clarification turns | Questions about missing or ambiguous observation fields before each save in the recorded replay | 4 questions across 7 saves, about 0.57 per save |
-| Test suite runtime | Full local `pytest` run, including temporary DB setup | About 2.5 s for 96 tests |
+| Test suite runtime | Full local `pytest` run, including temporary DB setup | 2.81 s for 103 tests |
 
 ## Known defects / limitations
 - Rules-based NLU: unusual phrasing ("the sea edge sat at forty metres") is not understood; the bot asks for the missing slots instead.

@@ -28,6 +28,7 @@ _WEEKDAY = r"(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday)"
 UNSUPPORTED_DATE_RE = re.compile(
     rf"\b(?:(?:last|next|this|previous|on)\s+)?{_WEEKDAY}\b"
     r"|\b(?:last|next|this|previous)\s+(?:week|month|year|mon|tue|wed|thu|fri|sat|sun)\b"
+    r"|\blast\s+(?:night|evening)\b"
     r"|\b(?:minutes?|hours?|days?|weeks?|months?|years?)\s+(?:ago|back)\b"
     r"|\b(?:tomorrow|day before yesterday|the other day)\b"
 )
@@ -48,7 +49,8 @@ NAMED_DATE_RE = re.compile(
     r"(?:,?\s+(?P<year>\d{4}))?(?![\w:/]|\.\d)"
 )
 NOW_RE = re.compile(r"\b(just now|right now|now)\b")
-TARGET_RE = re.compile(r"#\s*(\d+)")  # "discard #12" refers to observation 12.
+_TARGET_NUMBER = r"(\d+)(?![\w/-]|\.\d)"
+TARGET_RE = re.compile(rf"#\s*{_TARGET_NUMBER}")  # "discard #12" refers to observation 12.
 
 # Check the measurement types in this order.
 TYPE_PATTERNS = (
@@ -61,13 +63,25 @@ TYPE_PATTERNS = (
 )
 
 HELP_RE = re.compile(r"\b(help|what can you do|how does this work|commands)\b|^\s*(hi|hello|hey)\b")
-SUBMIT_RE = re.compile(r"\b(submit|finali[sz]e|send)\b.*\breport\b|\breport\b.*\b(submit|send)\b|^\s*submit\b")
+SUBMIT_RE = re.compile(r"\b(submit|finali[sz]e|send)\b.*\breport\b|\breport\b.*\b(submit|send)\b"
+                       r"|^submit\b|\bsubmit[.!?]?$")
+SUBMIT_COMMAND_RE = re.compile(
+    r"(?:please )?(?:submit|finali[sz]e|send)"
+    r"(?: (?:(?:the|my|our|this|today's|yesterday's) )?(?:(?:field|session) )?report)?"
+    r"(?: (?:now|please))?[.!]?"
+)
 HISTORY_RE = re.compile(r"\b(history|previous|last|recent|show|list|what did|readings)\b")
 CORRECT_RE = re.compile(r"\b(correct|correction|should be|actually|change|fix|update|wrong|re-?measured)\b")
+CORRECTION_NUMBER_RE = re.compile(
+    rf"^(?:(?:please )?(?:correct|change|update|fix)\b.*?\bto"
+    rf"|actually|(?:actually )?(?:it )?should be)\s+({_NUM})[.!]?$"
+)
 DISCARD_RE = re.compile(r"^\s*(discard|delete|drop|remove)\b")
-CANCEL_RE = re.compile(r"^cancel (?:the |this )?(?:draft|reading|observation)[.!]?$")
-NOTE_RE = re.compile(r"^\s*(?:add\s+(?:a\s+)?)?note\b(?:\s+#\s*(\d+))?[\s:,-]*(.*)$",
+CANCEL_RE = re.compile(r"(?:cancel(?: (?:the |this )?(?:draft|reading|observation))?|never ?mind)[.!]?")
+_NOTE_START = r"^\s*(?:add\s+(?:a\s+)?)?note"
+NOTE_RE = re.compile(rf"{_NOTE_START}\b(?:\s+#\s*{_TARGET_NUMBER})?[\s:,-]*(.*)$",
                      re.IGNORECASE)
+NOTE_REF_START_RE = re.compile(rf"{_NOTE_START}\s+#", re.IGNORECASE)
 
 
 def _station(t: str) -> list[str]:
@@ -205,11 +219,18 @@ def parse(text: str, context: dict) -> dict:
     ambiguous: dict = {}
     if note_match:
         target = int(note_match[1]) if note_match[1] else None
+        invalid_target = target is None and bool(NOTE_REF_START_RE.match(text))
     else:
         target = _one([int(number) for number in TARGET_RE.findall(text)], "target_id", ambiguous)
-    text = TARGET_RE.sub(" ", text)
-    t = " ".join(text.lower().split())
+        invalid_target = "#" in TARGET_RE.sub(" ", text)
+    # Keep the original wording to verify that a submission is a direct command.
+    command = " ".join(text.lower().replace("’", "'").split())
+    t = " ".join(TARGET_RE.sub(" ", command).split())
     awaiting = context.get("awaiting")
+    is_correction = bool(CORRECT_RE.search(t))
+    pending = context.get("pending_correction")
+    correction_unit = normalise_unit(t.rstrip(".!")) if pending else None
+    correction_reply = pending and (correction_unit or VALUE_RE.fullmatch(t.rstrip(".!")))
 
     station = _one(_station(t), "station", ambiguous)
     measure_type = _one(_types(t), "type", ambiguous)
@@ -219,12 +240,18 @@ def parse(text: str, context: dict) -> dict:
         pair = _one(pairs, "value", ambiguous)
         if pair:
             value, unit = pair
-        elif not pairs and awaiting == "value" and (m := BARE_NUMBER_RE.fullmatch(t)):
+        elif is_correction and (m := CORRECTION_NUMBER_RE.search(t)):
+            value = _number(m[1])
+        elif awaiting == "value" and (m := BARE_NUMBER_RE.fullmatch(t)):
             value = _number(m[1])
     except ValueError as exc:
         value_error = str(exc)
     if unit is None and awaiting == "unit":
         unit = normalise_unit(t)
+    if correction_reply:
+        target = pending["target_id"]
+        if correction_unit:
+            value, unit = pending["value"], correction_unit
     parsed_time = _time(t, context, ambiguous)
 
     out = {"station": station, "time": parsed_time.timestamp, "type": measure_type, "value": value, "unit": unit}
@@ -240,7 +267,7 @@ def parse(text: str, context: dict) -> dict:
         intent = "submit_report"
     elif CANCEL_RE.fullmatch(t):
         intent = "cancel_draft"
-    elif CORRECT_RE.search(t) and (has_details or target is not None):
+    elif correction_reply or (is_correction and (has_details or target is not None or invalid_target)):
         intent = "correct_value"
     elif value is None and HISTORY_RE.search(UNSUPPORTED_DATE_RE.sub(" ", t)):
         intent = "query_history"
@@ -262,6 +289,8 @@ def parse(text: str, context: dict) -> dict:
         "pending_clock": parsed_time.pending_clock,
         "ambiguous": ambiguous,
         "target_id": target,  # The observation number the user gave, such as "#12".
+        "invalid_target": invalid_target,
+        "submit_confirmed": bool(SUBMIT_COMMAND_RE.fullmatch(command)),
         "action": action,  # Only set for resolve_flag, to "discard" or "note".
         "note": note,
     }

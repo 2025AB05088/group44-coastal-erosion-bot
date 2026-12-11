@@ -307,13 +307,13 @@ Screenshot 4: UC6, negative cases
 
 ## 4. Testing, evaluation and limitations (D4)
 
-The latest local run passed **96 pytest tests**. Tests that use the database build a temporary
-synthetic database. The screenshot below records the earlier 69-test run on Prayogshala.
+The local run on 11 December 2026 passed **103 pytest tests**. Tests that use the database build a
+temporary synthetic database. The screenshot below records the earlier 69-test run on Prayogshala.
 
 | Category | Required | Delivered |
 |---|---|---|
 | Scenario tests | ≥ 5 | Six recorded use cases and pytest coverage of the main dialogue paths |
-| Negative / edge tests | ≥ 2 | N1 to N11, covering parsing, retries, draft state, command targeting and historical validation |
+| Negative / edge tests | ≥ 2 | N1 to N13, covering parsing, retries, draft state, command targeting, historical validation, report confirmation and follow-up safety |
 | Multi-turn memory | ≥ 1 | T2 (value given first, never re-asked), ambiguity follow-up |
 | Graceful recovery | ≥ 1 | R1 (DB exception), R2 (DB locked), tide-unavailable path |
 
@@ -323,7 +323,7 @@ synthetic database. The screenshot below records the earlier 69-test run on Pray
 | Flag precision / recall (20 seeded records, 4 bad) | 100% / 100% |
 | Task success rate (UC1 to UC6) | 6 / 6 |
 | Average clarification turns per observation saved in the replay | 0.57 (4 questions across 7 saves) |
-| Full test run time (local, includes database setup) | About 2.5 s |
+| Full test run time (local, includes database setup) | 2.81 s |
 
 <img width="2547" height="1536" alt="image" src="https://github.com/user-attachments/assets/da533565-8920-44ef-b875-52afe4281db0" />
 

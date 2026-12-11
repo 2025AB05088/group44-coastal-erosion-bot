@@ -308,6 +308,75 @@ def test_scope_requests_and_unfinished_draft_cannot_submit_a_partial_report(seed
     assert "ACCEPTED with 1 observation" in reply
 
 
+def test_report_questions_and_negations_require_an_explicit_command(seeded_db):
+    _, state = chat("CE-01 cliff top 40 m 24 February 2023 12:34")
+    replies, state = chat("don't submit the report", "don’t submit the report",
+                          "is it safe to submit the report?", "should i submit the report",
+                          "submit report?", "yes", state=state)
+    assert all("To confirm submission, type 'submit report'" in reply for reply in replies[:-1])
+    with db.connect() as conn:
+        assert conn.execute("SELECT COUNT(*) FROM field_reports").fetchone()[0] == 0
+
+    (reply,), _ = chat("please submit the report", state=state)
+    assert "ACCEPTED" in reply
+    with db.connect() as conn:
+        assert conn.execute("SELECT COUNT(*) FROM field_reports").fetchone()[0] == 1
+
+
+def test_malformed_observation_references_never_fall_back_to_latest(seeded_db):
+    _, state = chat("CE-01 cliff top 140 m 24 February 2023 12:34")
+    obs_id = state["last_obs_id"]
+    replies, state = chat("correct #abc to 3 m", f"correct #{obs_id}abc to 3 m",
+                          "correct # to 3 m", "discard #abc", "note #abc: test", state=state)
+    assert all("numeric observation ID" in reply for reply in replies)
+    saved = db.get_observation(obs_id)
+    assert saved["value_m"] == 140.0 and saved["status"] == "FLAGGED"
+    assert state["slots"] == {}
+
+
+@pytest.mark.parametrize(("phrase", "clock"), [("last night", "23:00"), ("last evening", "18:00")])
+def test_last_night_and_evening_wait_for_explicit_date(seeded_db, phrase, clock):
+    (reply,), state = chat(f"CE-02 cliff top 18.3 m {phrase} {clock}")
+    assert f"What date was the {clock} reading taken?" in reply
+    assert not db.session_observations(state["session_id"])
+
+    observed_on = datetime.now(local_tz()).date() - timedelta(days=1)
+    (reply,), state = chat(observed_on.isoformat(), state=state)
+    assert reply.startswith("[SUCCESS] Saved observation")
+    (saved,) = db.session_observations(state["session_id"])
+    local = datetime.fromisoformat(saved["time"]).astimezone(local_tz())
+    assert local.date() == observed_on and local.strftime("%H:%M") == clock
+
+
+@pytest.mark.parametrize("command", ["cancel", "never mind"])
+def test_cancel_shorthand_clears_only_the_unfinished_reading(seeded_db, command):
+    _, state = chat("CE-01 cliff top 40 m 24 February 2023 12:34")
+    saved = db.session_observations(state["session_id"])
+    replies, state = chat("CE-02 cliff top 18.3 m last night 23:00", command, state=state)
+    assert "cleared the unfinished reading" in replies[1]
+    assert not state["slots"] and not state["awaiting"] and not state["pending_clock"]
+    assert db.session_observations(state["session_id"]) == saved
+
+
+def test_unitless_correction_asks_for_unit_and_keeps_the_target(seeded_db):
+    _, state = chat("CE-01 cliff top 40 m 24 February 2023 12:34",
+                    "CE-02 cliff top 18.3 m 24 February 2023 12:34")
+    older, latest = db.session_observations(state["session_id"])
+    replies, state = chat("correct it to 41", "cancel", f"correct #{older['id']} to 41",
+                          "kg", "submit report", state=state)
+    assert f"Which unit is 41 in for observation #{latest['id']}" in replies[0]
+    assert "cancelled the pending correction" in replies[1]
+    assert all(f"Which unit is 41 in for observation #{older['id']}" in reply for reply in replies[2:4])
+    assert "correction is waiting for a unit" in replies[4]
+    assert db.session_observations(state["session_id"]) == [older, latest]
+
+    (reply,), state = chat("cm", state=state)
+    assert f"Corrected #{older['id']}" in reply and "0.41 m" in reply
+    assert db.get_observation(older["id"])["value_m"] == 0.41
+    assert db.get_observation(latest["id"]) == latest
+    assert state["pending_correction"] is None
+
+
 def test_historical_reading_checks_nearby_observations_even_with_newer_rows(seeded_db):
     original = {"station": "CE-01", "time": "2023-02-24T12:34:00+05:30", "type": "cliff_top", "value_m": 40.0}
     first = db.save_observation(original, {}, [], "historical")

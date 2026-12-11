@@ -100,8 +100,10 @@ standalone reply to a time question. The same hour and minute checks apply to `1
 Saved readings support edits to the measurement value. To change another field, discard the saved
 reading by ID and log it again. If a discard command includes a station, it must match the selected
 reading. Other supplied details must also match, and a discard command requires a single target.
-Use `cancel reading` to clear an unfinished entry. A report can be submitted once the draft is complete
-or cleared.
+Use `cancel reading`, `cancel` or `never mind` to clear an unfinished entry. A report requires a direct
+submission command. A question or negation prompts the user to type `submit report` to confirm.
+When a correction has a value and needs a unit, the bot keeps the value and the selected observation ID
+until the user supplies the unit or cancels.
 
 Exact repeats in a session return the existing observation ID. SQLite checks and inserts within one
 write transaction, using the normalized station, measurement type, UTC timestamp and metre value.

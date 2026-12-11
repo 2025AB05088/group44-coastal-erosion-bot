@@ -27,7 +27,7 @@ HELP = ("I log coastal-erosion field observations and check them before they go 
         "• Change a saved value: 'correct it to 41.2 m'. To replace a station, date, time or measurement type, "
         "discard the old reading by ID and log it again.\n"
         "• Resolve a flagged reading: 'note: <reason>' or 'discard #<id>'.\n"
-        "• Clear an unfinished reading: 'cancel reading'.\n"
+        "• Clear an unfinished reading: 'cancel reading', 'cancel' or 'never mind'.\n"
         "• Report: 'submit report'. It is accepted only when no flags are open.\n"
         "Every action is labelled SUCCESS, SIMULATED, FAILED or PENDING_APPROVAL.")
 RESOLVE_HINT = ("Reply 'note: <reason>' to keep it with an explanation, 'discard' to remove it, "
@@ -37,7 +37,7 @@ RESOLVE_HINT = ("Reply 'note: <reason>' to keep it with an explanation, 'discard
 def new_state() -> dict:
     return {"session_id": str(uuid.uuid4()), "slots": {}, "history": [],
             "awaiting": None, "pending_date": None, "needs_date": False, "pending_clock": None,
-            "last_obs_id": None}
+            "last_obs_id": None, "pending_correction": None}
 
 
 def handle_turn(user_text: str, state: dict) -> tuple[str, dict]:
@@ -47,8 +47,19 @@ def handle_turn(user_text: str, state: dict) -> tuple[str, dict]:
         parsed = nlu.parse(user_text, state)
         log.info("turn session=%s intent=%s parsed=%s", state["session_id"], parsed["intent"],
                  {k: parsed[k] for k in REQUIRED_SLOTS})
+        if parsed["invalid_target"] and parsed["intent"] in {"correct_value", "resolve_flag"}:
+            if parsed["intent"] == "correct_value":
+                state["pending_correction"] = None
+            return f"[{Status.FAILED}] Give a numeric observation ID, for example #21.", state
         if "target_id" in parsed["ambiguous"]:
+            if parsed["intent"] == "correct_value":
+                state["pending_correction"] = None
             return f"[{Status.FAILED}] Please give one observation ID at a time.", state
+        if pending := state.get("pending_correction"):
+            if parsed["intent"] == "unknown":
+                return _correction_unit_question(pending), state
+            if parsed["intent"] == "log_observation":
+                state["pending_correction"] = None
         handler = ROUTES.get(parsed["intent"], _fill_and_save)
         if parsed["intent"] == "correct_value" and state["slots"] and parsed["target_id"] is None:
             handler = _fill_and_save  # "actually 41.2 m" while still collecting -> just replace the slot
@@ -117,6 +128,9 @@ def _clear_draft(state):
 
 
 def _cancel_draft(parsed, state):
+    if state.get("pending_correction"):
+        state["pending_correction"] = None
+        return "I cancelled the pending correction."
     if not state["awaiting"]:
         return "There is no unfinished reading to cancel."
     _clear_draft(state)
@@ -138,6 +152,8 @@ def _fill_and_save(parsed, state):
         slots.pop(slot, None)
     if parsed["value_error"]:
         slots.pop("value", None)
+        slots.pop("unit", None)
+    if parsed["intent"] == "correct_value" and parsed["value"] is not None and parsed["unit"] is None:
         slots.pop("unit", None)
     new = {k: parsed[k] for k in REQUIRED_SLOTS if parsed.get(k) is not None}
 
@@ -202,7 +218,13 @@ def _target(parsed, state):
     return obs, None
 
 
+def _correction_unit_question(pending):
+    return (f"Which unit is {pending['value']:g} in for observation #{pending['target_id']}? "
+            "Reply with m, cm, mm or ft.")
+
+
 def _correct(parsed, state):
+    state["pending_correction"] = None
     obs, error = _target(parsed, state)
     if error:
         return error
@@ -217,8 +239,11 @@ def _correct(parsed, state):
                 f"use 'discard #{obs['id']}' and log the corrected reading.")
     if parsed["value_error"]:
         return f"[{Status.FAILED}] {parsed['value_error']}"
-    if parsed["value"] is None or parsed["unit"] is None:
+    if parsed["value"] is None:
         return f"What is the corrected value for #{obs['id']}? Give one number and unit, e.g. 'correct it to 41.2 m'."
+    if parsed["unit"] is None:
+        state["pending_correction"] = {"target_id": obs["id"], "value": parsed["value"]}
+        return _correction_unit_question(state["pending_correction"])
     new_value = units.to_metres(parsed["value"], parsed["unit"])
     candidate = {**obs, "value_m": new_value}
     tide_ctx = tide.get_tide(obs["station"], obs["time"])
@@ -234,6 +259,9 @@ def _resolve(parsed, state):
     discard = parsed["action"] == "discard"
     if discard and parsed["ambiguous"]:
         return f"[{Status.FAILED}] The reading is ambiguous. Use 'discard #<id>' to select one reading."
+    if discard and parsed["target_id"] is None and state.get("pending_correction"):
+        return (f"[{Status.FAILED}] A correction is waiting for a unit. Say 'cancel' to clear it "
+                "or use 'discard #<id>' to remove a saved reading.")
     if discard and parsed["target_id"] is None and state["awaiting"]:
         return (f"[{Status.FAILED}] You have an unfinished reading. Say 'cancel reading' to clear it "
                 "or use 'discard #<id>' to remove a saved reading.")
@@ -256,6 +284,8 @@ def _resolve(parsed, state):
         done = db.discard_observation(obs["id"])
         if done["status"] != Status.SUCCESS:
             return f"[{Status.FAILED}] Could not discard #{obs['id']}: {done['reason']}."
+        if (state.get("pending_correction") or {}).get("target_id") == obs["id"]:
+            state["pending_correction"] = None
         return f"[{Status.SUCCESS}] Discarded #{obs['id']}. It stays in the audit log but not in the report."
     if obs["status"] != "FLAGGED":
         return f"Observation #{obs['id']} has no open flags, so there is nothing to resolve."
@@ -295,12 +325,17 @@ def _history(parsed, state):
 
 
 def _submit(parsed, state):
+    if not parsed["submit_confirmed"]:
+        return "The report is still unsubmitted. To confirm submission, type 'submit report'."
     if _has_time_filter(parsed) or parsed["station"] or parsed["type"] or parsed["ambiguous"]:
         return (f"[{Status.FAILED}] Reports cover all saved readings in this session. "
                 "Use 'submit report' for the session report.")
     if state["awaiting"]:
         return (f"[{Status.FAILED}] A reading is still unfinished. "
                 "Finish it or say 'cancel reading' before submitting the report.")
+    if state.get("pending_correction"):
+        return (f"[{Status.FAILED}] A correction is waiting for a unit. "
+                "Give the unit or say 'cancel' before submitting the report.")
     result = report.submit_report(state["session_id"])
     if result["status"] == Status.FAILED:
         return f"[{Status.FAILED}] Report not submitted: {result['reason']}."
