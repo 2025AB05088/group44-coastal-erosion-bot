@@ -142,10 +142,10 @@ window from about 30 days ago to 2 days ahead and 20 example observations.
 ## 11. Team & ownership
 | Member | Module | Files |
 |---|---|---|
-| M1 (Coordinator) | Conversation & UI | `src/app.py`, `src/cli.py`, `src/dialogue.py`, `src/demo.py`, `tests/test_dialogue.py` |
-| M2 | Language understanding | `src/nlu.py`, `src/units.py`, `src/schemas.py`, `tests/test_nlu.py` |
-| M3 | Data & tide tools | `src/db.py`, `src/tide.py`, `data/seed.py`, `tests/conftest.py`, `tests/test_data.py` |
-| M4 | Validation, reports & testing | `src/validation.py`, `src/report.py`, `tests/test_validation.py`, `docs/test_plan.md` |
+| Adithya P L V S (Coordinator) | Conversation & UI | `src/app.py`, `src/cli.py`, `src/dialogue.py`, `src/demo.py`, `tests/test_dialogue.py` |
+| Puram Vineet | Language understanding | `src/nlu.py`, `src/units.py`, `src/schemas.py`, `tests/test_nlu.py` |
+| Dalvi Namita Vishnu Veena | Data & tide tools | `src/db.py`, `src/tide.py`, `data/seed.py`, `tests/conftest.py`, `tests/test_data.py` |
+| Singh Akash Arvind Maya | Validation, reports & testing | `src/validation.py`, `src/report.py`, `tests/test_validation.py`, `docs/test_plan.md` |
 
 Full matrix with registration numbers, commits and video timestamps: [CONTRIBUTIONS.md](CONTRIBUTIONS.md).
 Demo video: [STREAM_LINK.txt](STREAM_LINK.txt).
