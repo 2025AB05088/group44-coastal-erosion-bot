@@ -458,7 +458,6 @@ would only receive synthetic data.
 
 ## 7. References
 
-- BITS Pilani WILP. Conversational AI (S1-26_AIMLCZG521), Assignment 1, Phase I brief.
 - Streamlit documentation. [Chat elements](https://docs.streamlit.io/develop/api-reference/chat).
 - Python 3.12 documentation. [SQLite database interface](https://docs.python.org/3.12/library/sqlite3.html).
 - pytest documentation. [How to invoke pytest](https://docs.pytest.org/en/stable/how-to/usage.html).
