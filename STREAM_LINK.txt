@@ -1,4 +1,3 @@
 Microsoft Stream video (Phase I demo, 12-20 min):
-<paste the institutional-access Stream link here>
+https://teams.microsoft.com/l/message/19:meeting_YmZhYjIwZmQtMGMxMi00N2I5LWFkZGUtMjYxN2JjOWUwZmJl@thread.v2/1796849149577?context=%7B%22contextType%22%3A%22chat%22%7D
 
-Checked playback with faculty permissions on: <date>
