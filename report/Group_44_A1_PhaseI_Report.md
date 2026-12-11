@@ -358,12 +358,12 @@ station CE-99) it replies FAILED with the reason and saves nothing.
 
 ## 5. Individual contributions (D5)
 
-| Team member | Technical contribution | Video segment | Commit evidence |
-|---|---|---|---|
-| Adithya P L V S | Dialogue and UI in `src/dialogue.py`, `src/app.py` and `src/cli.py`. Multi-turn memory and recovery. | 12:55 to 17:14 | [3566225](https://github.com/2025AB05088/group44-coastal-erosion-bot/commit/3566225) |
-| Puram Vineet | Parsing and units in `src/nlu.py` and `src/units.py`. Ambiguity and extraction tests. | 00:05 to 05:17 | [e84eb50](https://github.com/2025AB05088/group44-coastal-erosion-bot/commit/e84eb50) |
-| Dalvi Namita Vishnu Veena | SQLite, seed data and tide lookup in `src/db.py`, `data/seed.py` and `src/tide.py`. Successful and failed lookups. | 05:18 to 09:17 | [24b8586](https://github.com/2025AB05088/group44-coastal-erosion-bot/commit/24b8586) |
-| Singh Akash Arvind Maya | Validation and report workflow in `src/validation.py` and `src/report.py`. Tests for held and accepted reports. | 09:18 to 12:55 | [079f6ef](https://github.com/2025AB05088/group44-coastal-erosion-bot/commit/079f6ef) |
+| Member | Registration No. | Technical contribution | Video timestamp | Demonstrated component | Repository evidence |
+|---|---|---|---|---|---|
+| Adithya P L V S | 2025AB05088 | Streamlit UI, dialogue manager, multi-turn state (`src/app.py`, `src/cli.py`, `src/dialogue.py`) | 12:55 to 17:14 | Multi-turn conversation demo | `src/app.py`, `src/cli.py`, `src/dialogue.py` |
+| Puram Vineet | 2025AA05933 | NLU: intent + entity extraction, units (`src/nlu.py`, `src/units.py`) |  00:05 to 05:17 | Architecture,Natural Language Unit | `src/nlu.py`, `src/units.py` |
+| Dalvi Namita Vishnu Veena | 2025AB05263 | SQLite schema, synthetic data, tide tool (`src/db.py`, `src/tide.py`, `data/seed.py`) | 05:18 to 09:17 | Seed DB, tide lookup success + failure | `src/db.py`, `src/tide.py`, `data/seed.py` |
+| Singh Akash Arvind Maya | 2025AA05207 | Validation rules, report workflow, test suite (`src/validation.py`, `src/report.py`, `tests/`) | 09:18 to 12:55 | pytest run, report blocked then accepted | `src/validation.py`, `src/report.py`, `tests/` |
 
 See the [contribution declaration and technical challenges](../CONTRIBUTIONS.md) for each member.
 
