@@ -11,7 +11,7 @@
 
 **Repository:** https://github.com/2025AB05088/group44-coastal-erosion-bot
 
-**Demonstration:** [Open the Phase I recording](https://wilpbitspilaniacin0-my.sharepoint.com/personal/2025ab05263_wilp_bits-pilani_ac_in/_layouts/15/stream.aspx?id=%2Fpersonal%2F2025ab05263%5Fwilp%5Fbits%2Dpilani%5Fac%5Fin%2FDocuments%2FRecordings%2FGroup44%2DDemo%2D20261209%5F200717UTC%2DMeeting%20Recording%2Emp4&referrer=StreamWebApp%2EWeb&referrerScenario=AddressBarCopied%2Eview%2Ee5d75a7c%2D5071%2D46f9%2Daab1%2Dfedcc81861c2&ct=1796963675322&or=Teams%2DHL&ga=1) (institutional Microsoft sign-in required).
+**Demonstration:** [Open the Phase I recording](https://wilpbitspilaniacin0-my.sharepoint.com/:v:/g/personal/2025ab05263_wilp_bits-pilani_ac_in/IQDbAE5mWk2-S4bqZSuNzz7eAdLiB16Dv68TzfLMtI3O_Xw) (17 min 14 s, institutional Microsoft sign-in required).
 
 **Environment:** BITS Prayogshala (Python 3.12). Final reproducibility check on macOS with Python 3.12.16.
 
