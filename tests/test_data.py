@@ -1,4 +1,6 @@
 """Database, seed and tide-tool tests."""
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import closing
 from datetime import datetime, timedelta, timezone
 
 from data.seed import build, ensure_ready
@@ -67,6 +69,15 @@ def test_tide_accepts_local_time(seeded_db):
     assert get_tide("CE-02", utc.isoformat())["tide_m"] == get_tide("CE-02", ist.isoformat())["tide_m"]
 
 
+def test_tide_uses_an_exact_reading_at_the_end_of_coverage(seeded_db):
+    with closing(db.connect()) as conn:
+        last = conn.execute("SELECT observed_at, tide_m FROM tide_readings WHERE station_id = 'CE-01' "
+                            "ORDER BY observed_at DESC LIMIT 1").fetchone()
+    lookup = get_tide("CE-01", last["observed_at"])
+    assert lookup["status"] == Status.SUCCESS
+    assert lookup["tide_m"] == round(last["tide_m"], 2)
+
+
 def test_tide_fails_for_unknown_station(seeded_db):
     result = get_tide("CE-99", datetime.now(timezone.utc).isoformat())
     assert result["status"] == Status.FAILED and "unknown station" in result["reason"]
@@ -96,6 +107,18 @@ def test_save_unknown_station_fails_gracefully(seeded_db):
     obs = {"station": "CE-99", "time": "2026-11-28T10:40:00+05:30", "type": "shoreline", "value_m": 40.2}
     saved = db.save_observation(obs, {}, [], "s1")
     assert saved["status"] == Status.FAILED and "database error" in saved["reason"]
+
+
+def test_concurrent_exact_observation_saves_return_one_id(seeded_db):
+    obs = {"station": "CE-01", "time": "2026-11-28T10:40:00+05:30", "type": "shoreline", "value_m": 40.2}
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        pending = [pool.submit(db.save_observation, obs, {}, [], "repeat") for _ in range(2)]
+        results = [task.result() for task in pending]
+    assert all(result["status"] == Status.SUCCESS for result in results)
+    assert results[0]["id"] == results[1]["id"]
+    assert sum(result.get("already_saved", False) for result in results) == 1
+    assert len(db.session_observations("repeat")) == 1
+    assert db.save_observation(obs, {}, [], "other-session")["id"] != results[0]["id"]
 
 
 def test_resolve_needs_open_flags(seeded_db):

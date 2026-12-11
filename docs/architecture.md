@@ -94,12 +94,19 @@ replacement. The slots reset after an observation is saved.
 Date patterns accept relative dates such as `yesterday`, numeric dates and written-out dates such as
 `November 30` or `30 Nov 2026`. A written-out date without a year uses the current local year.
 For phrases such as `2 days ago` or `last Monday`, the bot keeps the clock time and asks for the date.
-Four-digit times work after `at` in a field note or as a standalone reply to a time question.
-The same hour and minute checks apply to both `1040` and `10:40`.
+Four-digit times work after `at`, after a relative date such as `yesterday` or `last Sunday`, and as a
+standalone reply to a time question. The same hour and minute checks apply to `1040` and `10:40`.
 
 Saved readings support edits to the measurement value. To change another field, discard the saved
 reading by ID and log it again. If a discard command includes a station, it must match the selected
-reading.
+reading. Other supplied details must also match, and a discard command requires a single target.
+Use `cancel reading` to clear an unfinished entry. A report can be submitted once the draft is complete
+or cleared.
+
+Exact repeats in a session return the existing observation ID. SQLite checks and inserts within one
+write transaction, using the normalized station, measurement type, UTC timestamp and metre value.
+Validation checks nearby observations and the last accepted reading of the same type at the same
+station, relative to the observation's own date and time.
 
 ## Validation rules
 
@@ -110,7 +117,7 @@ reading.
 | `TIDE_WINDOW` | Shoreline or beach elevation measured at tide above 1.0 m | Team-defined survey protocol (illustrative): low water only |
 | `TIDE_UNAVAILABLE` | Tide lookup failed for a tide-dependent measurement | Rule above cannot be checked |
 | `JUMP` | Change since the last accepted reading exceeds 2 m/day (max 5 m) | Implausible erosion or wrong station |
-| `DUPLICATE` | Same station and type within 10 minutes | Double entry |
+| `DUPLICATE` | A separate reading has the same station and type within 10 minutes | Possible double entry |
 
 Unknown stations are rejected by the dialogue manager before anything is saved.
 

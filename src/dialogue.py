@@ -27,6 +27,7 @@ HELP = ("I log coastal-erosion field observations and check them before they go 
         "• Change a saved value: 'correct it to 41.2 m'. To replace a station, date, time or measurement type, "
         "discard the old reading by ID and log it again.\n"
         "• Resolve a flagged reading: 'note: <reason>' or 'discard #<id>'.\n"
+        "• Clear an unfinished reading: 'cancel reading'.\n"
         "• Report: 'submit report'. It is accepted only when no flags are open.\n"
         "Every action is labelled SUCCESS, SIMULATED, FAILED or PENDING_APPROVAL.")
 RESOLVE_HINT = ("Reply 'note: <reason>' to keep it with an explanation, 'discard' to remove it, "
@@ -46,6 +47,8 @@ def handle_turn(user_text: str, state: dict) -> tuple[str, dict]:
         parsed = nlu.parse(user_text, state)
         log.info("turn session=%s intent=%s parsed=%s", state["session_id"], parsed["intent"],
                  {k: parsed[k] for k in REQUIRED_SLOTS})
+        if "target_id" in parsed["ambiguous"]:
+            return f"[{Status.FAILED}] Please give one observation ID at a time.", state
         handler = ROUTES.get(parsed["intent"], _fill_and_save)
         if parsed["intent"] == "correct_value" and state["slots"] and parsed["target_id"] is None:
             handler = _fill_and_save  # "actually 41.2 m" while still collecting -> just replace the slot
@@ -109,6 +112,17 @@ def _summary(slots: dict) -> str:
     return ", ".join(p for p in parts if p)
 
 
+def _clear_draft(state):
+    state.update(slots={}, awaiting=None, pending_date=None, needs_date=False, pending_clock=None)
+
+
+def _cancel_draft(parsed, state):
+    if not state["awaiting"]:
+        return "There is no unfinished reading to cancel."
+    _clear_draft(state)
+    return "I cleared the unfinished reading."
+
+
 def _fill_and_save(parsed, state):
     slots = state["slots"]
     ambiguity = parsed["ambiguous"]
@@ -122,9 +136,12 @@ def _fill_and_save(parsed, state):
         slots.pop("time", None)
     for slot in ambiguity:
         slots.pop(slot, None)
+    if parsed["value_error"]:
+        slots.pop("value", None)
+        slots.pop("unit", None)
     new = {k: parsed[k] for k in REQUIRED_SLOTS if parsed.get(k) is not None}
 
-    if not new and not ambiguity and not parsed["date"] and not parsed["time_error"]:
+    if not (new or ambiguity or parsed["date"] or parsed["time_error"] or parsed["value_error"]):
         if not slots:
             return "Sorry, I didn't understand that. Type 'help' to see what I can do."
         return _ask(state, state["awaiting"] or _missing(slots)[0], "Sorry, I didn't catch that. ")
@@ -137,6 +154,8 @@ def _fill_and_save(parsed, state):
 
     if parsed["time_error"]:
         return _ask(state, "time", f"[{Status.FAILED}] {parsed['time_error']} ")
+    if parsed["value_error"]:
+        return _ask(state, "value", f"[{Status.FAILED}] {parsed['value_error']} ")
     if "date" in ambiguity:
         return _ask(state, "time", f"You mentioned more than one date ({', '.join(ambiguity['date'])}). ")
     if ambiguity:
@@ -151,14 +170,16 @@ def _fill_and_save(parsed, state):
     value_m = units.to_metres(slots["value"], slots["unit"])
     obs = {"station": slots["station"], "time": slots["time"], "type": slots["type"], "value_m": value_m}
     converted = f" (from {slots['value']:g} {slots['unit']})" if slots["unit"] != "m" else ""
-    state.update(slots={}, awaiting=None, pending_date=None, needs_date=False, pending_clock=None)
+    _clear_draft(state)
 
     tide_ctx = tide.get_tide(obs["station"], obs["time"])
-    flags = validation.validate(obs, tide_ctx, db.recent_observations(obs["station"], limit=20))
+    flags = validation.validate(obs, tide_ctx, db.validation_history(obs, validation.DUPLICATE_WINDOW))
     saved = db.save_observation(obs, tide_ctx, flags, state["session_id"])
     if saved["status"] != Status.SUCCESS:
         return f"[{Status.FAILED}] Could not save {_describe(obs)}: {saved['reason']}. Nothing was saved. Please send it again."
     state["last_obs_id"] = saved["id"]
+    if saved.get("already_saved"):
+        return f"This reading is already saved as observation #{saved['id']}: {_describe(obs)}."
     kind = "as FLAGGED" if flags else "as CLEAN"
     return (f"[{Status.SUCCESS}] Saved observation #{saved['id']} {kind}: {_describe(obs)}{converted}.\n"
             f"{_tide_line(tide_ctx)}\n{_flags_block(flags)}")
@@ -170,7 +191,7 @@ def _missing(slots: dict) -> list[str]:
 
 def _target(parsed, state):
     """The observation the user means: '#12' if given, else the last one saved in this conversation."""
-    obs_id = parsed["target_id"] or state["last_obs_id"]
+    obs_id = parsed["target_id"] if parsed["target_id"] is not None else state["last_obs_id"]
     if obs_id is None:
         return None, f"[{Status.FAILED}] There is no observation in this conversation to change yet."
     obs = db.get_observation(obs_id)
@@ -194,12 +215,14 @@ def _correct(parsed, state):
         return (f"[{Status.FAILED}] Only the measurement value of saved observation #{obs['id']} can be corrected. "
                 "To change its station, measurement type, date or time, "
                 f"use 'discard #{obs['id']}' and log the corrected reading.")
+    if parsed["value_error"]:
+        return f"[{Status.FAILED}] {parsed['value_error']}"
     if parsed["value"] is None or parsed["unit"] is None:
         return f"What is the corrected value for #{obs['id']}? Give one number and unit, e.g. 'correct it to 41.2 m'."
     new_value = units.to_metres(parsed["value"], parsed["unit"])
     candidate = {**obs, "value_m": new_value}
     tide_ctx = tide.get_tide(obs["station"], obs["time"])
-    flags = validation.validate(candidate, tide_ctx, db.recent_observations(obs["station"], limit=20))
+    flags = validation.validate(candidate, tide_ctx, db.validation_history(candidate, validation.DUPLICATE_WINDOW))
     saved = db.update_observation(obs["id"], new_value, flags, reason="user correction")
     if saved["status"] != Status.SUCCESS:
         return f"[{Status.FAILED}] Correction not saved: {saved['reason']}."
@@ -209,8 +232,11 @@ def _correct(parsed, state):
 
 def _resolve(parsed, state):
     discard = parsed["action"] == "discard"
-    if discard and "station" in parsed["ambiguous"]:
-        return f"[{Status.FAILED}] More than one station was mentioned. Use 'discard #<id>' to select a reading."
+    if discard and parsed["ambiguous"]:
+        return f"[{Status.FAILED}] The reading is ambiguous. Use 'discard #<id>' to select one reading."
+    if discard and parsed["target_id"] is None and state["awaiting"]:
+        return (f"[{Status.FAILED}] You have an unfinished reading. Say 'cancel reading' to clear it "
+                "or use 'discard #<id>' to remove a saved reading.")
     obs, error = _target(parsed, state)
     if error:
         return error
@@ -218,6 +244,15 @@ def _resolve(parsed, state):
         if parsed["station"] and parsed["station"] != obs["station"]:
             return (f"[{Status.FAILED}] Observation #{obs['id']} is at {obs['station']}. "
                     f"Use 'discard #<id>' for the {parsed['station']} reading you meant.")
+        observed_at = datetime.fromisoformat(obs["time"]).astimezone(local_tz())
+        value = units.to_metres(parsed["value"], parsed["unit"]) if parsed["value"] is not None else None
+        if (parsed["time_error"] or parsed["value_error"]
+                or (parsed["time"] and db.to_utc_iso(parsed["time"]) != obs["time"])
+                or (parsed["date"] and date.fromisoformat(parsed["date"]) != observed_at.date())
+                or (parsed["type"] and parsed["type"] != obs["type"])
+                or (value is not None and value != obs["value_m"])):
+            return (f"[{Status.FAILED}] Observation #{obs['id']} does not match those details. "
+                    "Use the ID of the reading you meant.")
         done = db.discard_observation(obs["id"])
         if done["status"] != Status.SUCCESS:
             return f"[{Status.FAILED}] Could not discard #{obs['id']}: {done['reason']}."
@@ -232,12 +267,22 @@ def _resolve(parsed, state):
     return f"[{Status.SUCCESS}] Kept #{obs['id']} with your note. Its flags are resolved and no longer block the report."
 
 
+def _has_time_filter(parsed) -> bool:
+    return bool(parsed["time"] or parsed["date"] or parsed["time_error"]
+                or parsed["ambiguous"].keys() & {"date", "time"})
+
+
 def _history(parsed, state):
+    if "station" in parsed["ambiguous"]:
+        return f"[{Status.FAILED}] Which station should I show? Give one station, e.g. 'history CE-03'."
     station = parsed["station"] or state["slots"].get("station")
     if not station:
         return "Which station? e.g. 'history CE-03'."
     if not db.station_exists(station):
         return f"[{Status.FAILED}] {station} is not a registered station (known: {', '.join(db.list_stations())})."
+    if _has_time_filter(parsed):
+        return (f"[{Status.FAILED}] History shows the latest readings for a station. "
+                f"Use 'history {station}' to see them.")
     rows = db.recent_observations(station, limit=5)
     if not rows:
         return f"No observations recorded for {station} yet."
@@ -250,6 +295,12 @@ def _history(parsed, state):
 
 
 def _submit(parsed, state):
+    if _has_time_filter(parsed) or parsed["station"] or parsed["type"] or parsed["ambiguous"]:
+        return (f"[{Status.FAILED}] Reports cover all saved readings in this session. "
+                "Use 'submit report' for the session report.")
+    if state["awaiting"]:
+        return (f"[{Status.FAILED}] A reading is still unfinished. "
+                "Finish it or say 'cancel reading' before submitting the report.")
     result = report.submit_report(state["session_id"])
     if result["status"] == Status.FAILED:
         return f"[{Status.FAILED}] Report not submitted: {result['reason']}."
@@ -264,4 +315,4 @@ def _submit(parsed, state):
 
 
 ROUTES = {"help": _help, "submit_report": _submit, "query_history": _history,
-          "correct_value": _correct, "resolve_flag": _resolve}
+          "correct_value": _correct, "resolve_flag": _resolve, "cancel_draft": _cancel_draft}

@@ -7,7 +7,7 @@ import json
 import os
 import sqlite3
 from contextlib import closing
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 from src.schemas import Status
 
@@ -101,12 +101,34 @@ def list_stations() -> list[str]:
 
 
 def recent_observations(station_id: str, limit: int = 5) -> list[dict]:
-    """Last `limit` non-discarded observations for a station, newest first (used by validation and history)."""
+    """Last `limit` non-discarded observations for a station, newest first."""
     with closing(connect()) as conn:
         rows = conn.execute(
             "SELECT * FROM observations WHERE station_id = ? AND status != 'DISCARDED' "
             "ORDER BY observed_at DESC, id DESC LIMIT ?", (station_id, limit)).fetchall()
     return [_row_to_obs(r) for r in rows]
+
+
+def validation_history(obs: dict, duplicate_window: timedelta) -> list[dict]:
+    """Find nearby readings and the previous accepted reading of the same type."""
+    timestamp = to_utc_iso(obs["time"])
+    at = datetime.fromisoformat(timestamp)
+    with closing(connect()) as conn:
+        rows = conn.execute(
+            """WITH comparable AS (
+                   SELECT * FROM observations
+                   WHERE station_id = ? AND measure_type = ? AND status != 'DISCARDED' AND id != ?
+               ), previous AS (
+                   SELECT id FROM comparable WHERE observed_at < ? AND status IN ('CLEAN', 'RESOLVED')
+                   ORDER BY observed_at DESC, id DESC LIMIT 1
+               )
+               SELECT * FROM comparable
+               WHERE observed_at BETWEEN ? AND ? OR id = (SELECT id FROM previous)
+               ORDER BY observed_at DESC, id DESC""",
+            (obs["station"], obs["type"], obs.get("id", 0), timestamp,
+             (at - duplicate_window).isoformat(), (at + duplicate_window).isoformat()),
+        ).fetchall()
+        return [_row_to_obs(row) for row in rows]
 
 
 def get_observation(obs_id: int) -> dict | None:
@@ -124,11 +146,14 @@ def session_observations(session_id: str) -> list[dict]:
 
 # ---------- writes (each returns a Status dict, never raises) ----------
 
-def _write(action: str, fn) -> dict:
+def _write(action: str, fn, *, immediate: bool = False) -> dict:
     try:
         with closing(connect()) as conn, conn:
+            if immediate:
+                conn.execute("BEGIN IMMEDIATE")
             result = fn(conn)
-            audit(conn, action, Status.SUCCESS, json.dumps(result, default=str))
+            if not result.get("already_saved"):
+                audit(conn, action, Status.SUCCESS, json.dumps(result, default=str))
         return {"status": Status.SUCCESS, **result}
     except (sqlite3.Error, ValueError, KeyError) as exc:
         try:
@@ -140,18 +165,27 @@ def _write(action: str, fn) -> dict:
 
 
 def save_observation(obs: dict, tide: dict, flags: list[dict], session_id: str | None = None) -> dict:
-    """Insert one observation. obs needs station, time (ISO with offset), type, value_m.
+    """Save an observation once per session. Fields are station, time, type and value_m.
 
-    Returns {"status": Status.SUCCESS, "id": <row id>} or {"status": Status.FAILED, "reason": "..."}.
+    An exact retry within the same session returns the existing active row with already_saved=True.
     """
     def insert(conn):
+        timestamp = to_utc_iso(obs["time"])
+        if session_id is not None:
+            previous = conn.execute(
+                "SELECT id FROM observations WHERE session_id = ? AND station_id = ? AND observed_at = ? "
+                "AND measure_type = ? AND value_m = ? AND status != 'DISCARDED' ORDER BY id LIMIT 1",
+                (session_id, obs["station"], timestamp, obs["type"], obs["value_m"]),
+            ).fetchone()
+            if previous:
+                return {"id": previous["id"], "already_saved": True}
         cur = conn.execute(
             "INSERT INTO observations (session_id, station_id, observed_at, measure_type, value_m, tide_m, "
             "status, flags_json) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-            (session_id, obs["station"], to_utc_iso(obs["time"]), obs["type"], obs["value_m"],
+            (session_id, obs["station"], timestamp, obs["type"], obs["value_m"],
              tide.get("tide_m"), "FLAGGED" if flags else "CLEAN", json.dumps(flags)))
         return {"id": cur.lastrowid}
-    return _write("save_observation", insert)
+    return _write("save_observation", insert, immediate=session_id is not None)
 
 
 def update_observation(obs_id: int, value_m: float, flags: list[dict], reason: str) -> dict:

@@ -109,6 +109,9 @@ def test_compact_clock_leaves_dates_and_values_intact():
     assert measurement["value"] == 1000 and measurement["time"] is None
     assert parse("1000", {**CTX, "awaiting": "value"})["value"] == 1000
 
+    weekday_measurement = parse("CE-03 shoreline last Sunday 1345 cm", CTX)
+    assert weekday_measurement["value"] == 1345 and weekday_measurement["pending_clock"] is None
+
 
 def test_unit_conversion():
     assert to_metres(4270, "cm") == 42.7

@@ -117,8 +117,11 @@ The app keeps this state in `st.session_state` and shows it in the sidebar. Shor
 requested field, and `last_obs_id` is the default target of corrections and resolutions. When a user
 gives two possible times, the bot keeps any valid date and asks for the correct time. An invalid or
 conflicting date requires an explicit replacement before the bot can save the reading.
-For phrases such as "2 days ago" or "last Monday", the bot keeps the clock time and asks for the date.
-A discard command that names a station must match the selected saved reading.
+For phrases such as "2 days ago at 13:00" or "last Sunday 1345", the bot keeps the clock time and
+asks for the date.
+A discard command must identify one reading and match any details supplied about it. The bot
+keeps an unfinished reading out of the report process until the user finishes it or cancels it.
+Repeating an identical reading in the same session returns the original observation ID.
 
 ### 2.5 Technology decisions
 
@@ -304,13 +307,13 @@ Screenshot 4: UC6, negative cases
 
 ## 4. Testing, evaluation and limitations (D4)
 
-The latest local run passed **86 pytest tests**. Tests that use the database build a temporary
+The latest local run passed **96 pytest tests**. Tests that use the database build a temporary
 synthetic database. The screenshot below records the earlier 69-test run on Prayogshala.
 
 | Category | Required | Delivered |
 |---|---|---|
 | Scenario tests | ≥ 5 | Six recorded use cases and pytest coverage of the main dialogue paths |
-| Negative / edge tests | ≥ 2 | N1 to N4, timestamp clarification tests and a 30-sentence NLU set |
+| Negative / edge tests | ≥ 2 | N1 to N11, covering parsing, retries, draft state, command targeting and historical validation |
 | Multi-turn memory | ≥ 1 | T2 (value given first, never re-asked), ambiguity follow-up |
 | Graceful recovery | ≥ 1 | R1 (DB exception), R2 (DB locked), tide-unavailable path |
 
@@ -320,7 +323,7 @@ synthetic database. The screenshot below records the earlier 69-test run on Pray
 | Flag precision / recall (20 seeded records, 4 bad) | 100% / 100% |
 | Task success rate (UC1 to UC6) | 6 / 6 |
 | Average clarification turns per observation saved in the replay | 0.57 (4 questions across 7 saves) |
-| Full test run time (local, includes database setup) | About 2 s |
+| Full test run time (local, includes database setup) | About 2.5 s |
 
 <img width="2547" height="1536" alt="image" src="https://github.com/user-attachments/assets/da533565-8920-44ef-b875-52afe4281db0" />
 
@@ -336,6 +339,7 @@ station CE-99) it replies FAILED with the reason and saves nothing.
 - SQLite is single-user with no authentication.
 - Saved observations support corrections to the measurement value only. To change the station,
   measurement type, date or time, discard the observation by ID and log it again.
+- History shows the latest five readings per station. Report submission covers the current session.
 
 ## 5. Individual contributions (D5)
 

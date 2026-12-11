@@ -31,6 +31,7 @@ INTENTS = (
     "log_observation",
     "query_history",
     "submit_report",
+    "cancel_draft",
     "correct_value",
     "resolve_flag",
     "help",

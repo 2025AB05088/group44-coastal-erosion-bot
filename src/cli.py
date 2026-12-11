@@ -25,7 +25,13 @@ def main() -> None:
         raise SystemExit("[FAILED] Could not open or refresh the observation database.")
     state = new_state()
     print("Coastal-Erosion Field Coordinator. Type 'help' for examples, 'quit' to exit.")
-    while (text := input("you> ").strip()).lower() not in {"quit", "exit"}:
+    while True:
+        try:
+            text = input("you> ").strip()
+        except EOFError:
+            return
+        if text.lower() in {"quit", "exit"}:
+            return
         if text:
             reply, state = handle_turn(text, state)
             print("bot>", reply.replace("\n", "\n     "))

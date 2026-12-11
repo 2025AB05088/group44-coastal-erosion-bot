@@ -91,6 +91,8 @@ with st.sidebar:
         value, waiting = fields.get(key), state["awaiting"] == key
         if value is not None:
             st.markdown(f"**{label}:** {to_markdown(_slot_text(key, value))}")
+        elif key == "time" and (clock := state.get("pending_clock")):
+            st.markdown(f"**{label}:** {clock} :orange[waiting for the date]")
         elif waiting:
             st.markdown(f"**{label}:** :orange[waiting for your answer]")
         else:

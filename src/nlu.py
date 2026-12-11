@@ -14,21 +14,26 @@ from src.schemas import REQUIRED_SLOTS, local_tz, now_utc
 from src.units import UNIT_WORDS, normalise_unit
 
 _UNIT_RE = "|".join(re.escape(u) for u in UNIT_WORDS)
-_NUM = r"-?\d+(?:\.\d+)?"
+_NUM = r"-?\d+(?:,\d+)*(?:\.\d+)?"
+_GROUPED_NUMBER_RE = re.compile(r"-?\d{1,3}(?:,\d{3})+(?:\.\d+)?")
 
 STATION_RE = re.compile(r"\b(?:ce|station)\s*[-_]?\s*(\d{1,2})\b")
-VALUE_RE = re.compile(rf"(?<![\w:.\-])({_NUM})\s*({_UNIT_RE})\b")
+VALUE_RE = re.compile(rf"(?<![\w:.,\-])({_NUM})\s*({_UNIT_RE})\b")
 BARE_NUMBER_RE = re.compile(rf"^\s*({_NUM})\s*$")
 CLOCK_RE = re.compile(r"(?<![\w:])(\d{1,2})(?::(\d{1,2})\s*(am|pm)?|\s*(am|pm))\b")
-AT_COMPACT_CLOCK_RE = re.compile(rf"\b(at\s+)(\d{{2}})(\d{{2}})(?![\w:/+-]|\.\d|\s*(?:{_UNIT_RE})\b)")
 BARE_COMPACT_CLOCK_RE = re.compile(r"^(\d{2})(\d{2})$")
-DATE_RE = re.compile(r"\b(today|yesterday|this morning|\d{4}-\d{2}-\d{2}|\d{1,2}/\d{1,2}/\d{4})\b")
+DATE_RE = re.compile(r"\b(today|yesterday|this morning|\d{4}-\d{1,2}-\d{1,2}"
+                     r"|\d{1,2}/\d{1,2}(?:/\d{1,4})?)\b(?!/)")
 _WEEKDAY = r"(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday)"
 UNSUPPORTED_DATE_RE = re.compile(
     rf"\b(?:(?:last|next|this|previous|on)\s+)?{_WEEKDAY}\b"
     r"|\b(?:last|next|this|previous)\s+(?:week|month|year|mon|tue|wed|thu|fri|sat|sun)\b"
-    r"|\b(?:minutes?|hours?|days?|weeks?|months?|years?)\s+ago\b"
+    r"|\b(?:minutes?|hours?|days?|weeks?|months?|years?)\s+(?:ago|back)\b"
     r"|\b(?:tomorrow|day before yesterday|the other day)\b"
+)
+COMPACT_CLOCK_RE = re.compile(
+    rf"((?:\b(?:at|today|yesterday|this morning)\b|{UNSUPPORTED_DATE_RE.pattern})\s+)"
+    rf"(\d{{2}})(\d{{2}})(?![\w:/+-]|\.\d|\s*(?:{_UNIT_RE})\b)"
 )
 _MONTH_NAMES = ("january", "february", "march", "april", "may", "june", "july", "august", "september",
                 "october", "november", "december")
@@ -60,6 +65,7 @@ SUBMIT_RE = re.compile(r"\b(submit|finali[sz]e|send)\b.*\breport\b|\breport\b.*\
 HISTORY_RE = re.compile(r"\b(history|previous|last|recent|show|list|what did|readings)\b")
 CORRECT_RE = re.compile(r"\b(correct|correction|should be|actually|change|fix|update|wrong|re-?measured)\b")
 DISCARD_RE = re.compile(r"^\s*(discard|delete|drop|remove)\b")
+CANCEL_RE = re.compile(r"^cancel (?:the |this )?(?:draft|reading|observation)[.!]?$")
 NOTE_RE = re.compile(r"^\s*(?:add\s+(?:a\s+)?)?note\b(?:\s+#\s*(\d+))?[\s:,-]*(.*)$",
                      re.IGNORECASE)
 
@@ -68,8 +74,10 @@ def _station(t: str) -> list[str]:
     return [f"CE-{int(n):02d}" for n in STATION_RE.findall(t)]
 
 
-def _values(t: str) -> list[tuple[float, str]]:
-    return [(float(v), normalise_unit(u)) for v, u in VALUE_RE.findall(t)]
+def _number(text: str) -> float:
+    if "," in text and not _GROUPED_NUMBER_RE.fullmatch(text):
+        raise ValueError("Enter the value with a decimal point or leave out the commas (e.g. 12.3 m or 1250 cm).")
+    return float(text.replace(",", ""))
 
 
 def _types(t: str) -> list[str]:
@@ -82,9 +90,12 @@ def _date(text: str, today: date) -> date:
     if text in ("today", "this morning"):
         return today
     if "/" in text:  # Indian dates put the day before the month.
-        day, month, year = map(int, text.split("/"))
-        return date(year, month, day)
-    return date.fromisoformat(text)
+        day, month, *year = text.split("/")
+        if year and len(year[0]) != 4:
+            raise ValueError("Use a four-digit year")
+        return date(int(year[0]) if year else today.year, int(month), int(day))
+    year, month, day = map(int, text.split("-"))
+    return date(year, month, day)
 
 
 def _named_date(match: re.Match, default_year: int) -> date:
@@ -133,15 +144,20 @@ def _time(t: str, context: dict, ambiguous: dict) -> _ParsedTime:
     if unsupported_date:
         day = None
     needs_date = day is None and (unsupported_date or context.get("needs_date", False))
+    draft_date = context.get("pending_date")
+    if draft_timestamp := context.get("slots", {}).get("time"):
+        draft_date = datetime.fromisoformat(draft_timestamp).date().isoformat()
+    if needs_date:
+        draft_date = None
 
-    # Only treat four bare digits as a clock in a time reply or after "at".
-    clock_text = AT_COMPACT_CLOCK_RE.sub(r"\1\2:\3", t)
+    # A time cue or a relative date makes four bare digits a clock.
+    clock_text = COMPACT_CLOCK_RE.sub(r"\1\2:\3", t)
     if context.get("awaiting") == "time":
         clock_text = BARE_COMPACT_CLOCK_RE.sub(r"\1:\2", clock_text)
     try:
         clocks = [_clock(match) for match in CLOCK_RE.finditer(clock_text)]
     except ValueError:
-        return _ParsedTime(date_only=day, error="That time is invalid.", needs_date=needs_date)
+        return _ParsedTime(date_only=day or draft_date, error="That time is invalid.", needs_date=needs_date)
     if is_now:
         clocks.append(now_local.strftime("%H:%M"))
     clock = _one(clocks, "time", ambiguous)
@@ -149,7 +165,7 @@ def _time(t: str, context: dict, ambiguous: dict) -> _ParsedTime:
         return _ParsedTime(error="I couldn't determine the date from that phrase.",
                            needs_date=True, pending_clock=clock)
     if "time" in ambiguous:
-        return _ParsedTime(date_only=day, needs_date=needs_date)
+        return _ParsedTime(date_only=day or draft_date, needs_date=needs_date)
     if day and clock is None:
         clock = pending_clock
     if clock is None:
@@ -157,7 +173,7 @@ def _time(t: str, context: dict, ambiguous: dict) -> _ParsedTime:
     if day is None:
         if needs_date:
             return _ParsedTime(error="I still need the observation date.", needs_date=True, pending_clock=clock)
-        day = context.get("pending_date") or now_local.date().isoformat()
+        day = draft_date or now_local.date().isoformat()
     timestamp = datetime.fromisoformat(f"{day}T{clock}").replace(tzinfo=tz)
     return _ParsedTime(timestamp=timestamp.isoformat())
 
@@ -186,25 +202,34 @@ def parse(text: str, context: dict) -> dict:
     values, go in "ambiguous".
     """
     note_match = NOTE_RE.fullmatch(text.strip())
-    target_match = note_match or TARGET_RE.search(text)
-    target = int(target_match[1]) if target_match and target_match[1] else None
+    ambiguous: dict = {}
+    if note_match:
+        target = int(note_match[1]) if note_match[1] else None
+    else:
+        target = _one([int(number) for number in TARGET_RE.findall(text)], "target_id", ambiguous)
     text = TARGET_RE.sub(" ", text)
     t = " ".join(text.lower().split())
     awaiting = context.get("awaiting")
-    ambiguous: dict = {}
 
     station = _one(_station(t), "station", ambiguous)
     measure_type = _one(_types(t), "type", ambiguous)
-    pair = _one(_values(t), "value", ambiguous)
-    value, unit = pair if pair else (None, None)
-    if value is None and "value" not in ambiguous and awaiting == "value" and (m := BARE_NUMBER_RE.match(t)):
-        value = float(m[1])  # The bot asked for the value and will ask for the unit next.
+    value, unit, value_error = None, None, None
+    try:
+        pairs = [(_number(number), normalise_unit(unit_text)) for number, unit_text in VALUE_RE.findall(t)]
+        pair = _one(pairs, "value", ambiguous)
+        if pair:
+            value, unit = pair
+        elif not pairs and awaiting == "value" and (m := BARE_NUMBER_RE.fullmatch(t)):
+            value = _number(m[1])
+    except ValueError as exc:
+        value_error = str(exc)
     if unit is None and awaiting == "unit":
         unit = normalise_unit(t)
     parsed_time = _time(t, context, ambiguous)
 
     out = {"station": station, "time": parsed_time.timestamp, "type": measure_type, "value": value, "unit": unit}
-    has_details = any(v is not None for v in out.values()) or parsed_time.date_only or ambiguous or parsed_time.error
+    has_details = (any(v is not None for v in out.values()) or parsed_time.date_only or ambiguous
+                   or parsed_time.error or value_error)
 
     note, action = None, None
     if DISCARD_RE.search(t):
@@ -213,6 +238,8 @@ def parse(text: str, context: dict) -> dict:
         intent, action, note = "resolve_flag", "note", note_match[2].strip()
     elif SUBMIT_RE.search(t):
         intent = "submit_report"
+    elif CANCEL_RE.fullmatch(t):
+        intent = "cancel_draft"
     elif CORRECT_RE.search(t) and (has_details or target is not None):
         intent = "correct_value"
     elif value is None and HISTORY_RE.search(UNSUPPORTED_DATE_RE.sub(" ", t)):
@@ -230,6 +257,7 @@ def parse(text: str, context: dict) -> dict:
         "missing": [s for s in REQUIRED_SLOTS if out[s] is None],
         "date": parsed_time.date_only,
         "time_error": parsed_time.error,
+        "value_error": value_error,
         "needs_date": parsed_time.needs_date,
         "pending_clock": parsed_time.pending_clock,
         "ambiguous": ambiguous,

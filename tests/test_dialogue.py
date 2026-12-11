@@ -101,6 +101,27 @@ def test_unsupported_relative_date_asks_for_date_and_keeps_clock(seeded_db, mess
     assert (measured_at.hour, measured_at.minute) == (hour, 0)
 
 
+def test_compact_clock_after_weekday_is_carried_to_the_confirmed_date(seeded_db):
+    (reply,), state = chat("ce02 last sunday 1345, 10 cm")
+    assert "What date was the 13:45 reading taken?" in reply
+    assert state["slots"] == {"station": "CE-02", "value": 10.0, "unit": "cm"}
+    assert count_obs() == 20
+
+    today = datetime.now(local_tz()).date()
+    sunday = today - timedelta(days=today.weekday() + 1)
+    reply, state = handle_turn(sunday.isoformat(), state)
+    assert "What did you measure" in reply
+    assert count_obs() == 20
+
+    reply, state = handle_turn("cliff top", state)
+    assert reply.startswith("[SUCCESS] Saved observation")
+    saved = db.get_observation(state["last_obs_id"])
+    measured_at = datetime.fromisoformat(saved["time"]).astimezone(local_tz())
+    assert measured_at.date() == sunday
+    assert (measured_at.hour, measured_at.minute) == (13, 45)
+    assert saved["value_m"] == 0.1
+
+
 def test_written_out_invalid_date_cannot_be_saved_as_today(seeded_db):
     replies, state = chat("CE-02 cliff top 18.3 m", "November 32", "November 32 14:40", "14:40")
     assert "date is invalid" in replies[1] and "date is invalid" in replies[2]
@@ -225,6 +246,77 @@ def test_unsaved_station_can_still_be_corrected(seeded_db):
     replies, state = chat("CE-01 cliff top 12.3 m", "actually the station was CE-02", "yesterday 08:00")
     assert replies[-1].startswith("[SUCCESS] Saved observation")
     assert db.get_observation(state["last_obs_id"])["station"] == "CE-02"
+
+
+def test_exact_repeat_reuses_the_saved_id_even_with_different_units(seeded_db):
+    replies, state = chat("CE-01 cliff top 40 m 24 February 2023 12:34",
+                          "CE-01 cliff top 4000 cm 24/02/2023 12:34")
+    (saved,) = db.session_observations(state["session_id"])
+    assert replies[0].startswith("[SUCCESS] Saved observation")
+    assert f"already saved as observation #{saved['id']}" in replies[1]
+    assert saved["status"] == "CLEAN"
+
+
+def test_draft_clock_changes_preserve_the_date(seeded_db):
+    replies, state = chat("CE-02 cliff top yesterday 07:15", "actually 08:15",
+                          "08:15 or 09:15", "08:15", "18.3 m")
+    assert "more than one time" in replies[2]
+    (saved,) = db.session_observations(state["session_id"])
+    local = datetime.fromisoformat(saved["time"]).astimezone(local_tz())
+    assert local.date() == datetime.now(local_tz()).date() - timedelta(days=1)
+    assert (local.hour, local.minute) == (8, 15)
+
+
+def test_invalid_short_date_does_not_fall_back_to_today(seeded_db):
+    (reply,), state = chat("CE-03 cliff top 18.3 m at 08:00 on 31/11")
+    assert "date is invalid" in reply
+    assert not db.session_observations(state["session_id"])
+
+
+def test_grouped_measurement_keeps_the_whole_number(seeded_db):
+    replies, state = chat("CE-03 cliff top 12,3 m yesterday 08:00", "1,250 cm")
+    assert "decimal point" in replies[0]
+    assert "12.50 m" in replies[1]
+    (saved,) = db.session_observations(state["session_id"])
+    assert saved["value_m"] == 12.5
+
+
+def test_discard_requires_one_id_and_matching_details(seeded_db):
+    _, state = chat("CE-01 cliff top 40 m 24 February 2023 12:34",
+                    "CE-01 cliff top 41 m 24 February 2023 16:00")
+    first, second = db.session_observations(state["session_id"])
+    replies, state = chat(f"discard #{first['id']} or #{second['id']}",
+                          "discard CE-01 on 24 February 2023 at 12:34",
+                          "discard #0", state=state)
+    assert "one observation ID" in replies[0]
+    assert "does not match" in replies[1]
+    assert "not found" in replies[2]
+    assert db.session_observations(state["session_id"]) == [first, second]
+
+
+def test_scope_requests_and_unfinished_draft_cannot_submit_a_partial_report(seeded_db):
+    replies, state = chat("CE-01 cliff top 40 m 24 February 2023 12:34",
+                          "submit today's report", "history CE-01 last week",
+                          "CE-03 cliff top 12.3 m", "submit report", "discard", "cancel reading")
+    assert all(replies[i].startswith("[FAILED]") for i in (1, 2, 4, 5))
+    assert "cleared the unfinished reading" in replies[6]
+    assert len(db.session_observations(state["session_id"])) == 1
+    with db.connect() as conn:
+        assert conn.execute("SELECT COUNT(*) FROM field_reports").fetchone()[0] == 0
+
+    (reply,), _ = chat("submit report", state=state)
+    assert "ACCEPTED with 1 observation" in reply
+
+
+def test_historical_reading_checks_nearby_observations_even_with_newer_rows(seeded_db):
+    original = {"station": "CE-01", "time": "2023-02-24T12:34:00+05:30", "type": "cliff_top", "value_m": 40.0}
+    first = db.save_observation(original, {}, [], "historical")
+    for day in range(1, 24):
+        newer = {**original, "time": f"2023-03-{day:02d}T10:00:00+05:30"}
+        assert db.save_observation(newer, {}, [], "historical")["status"] == Status.SUCCESS
+
+    (reply,), _ = chat("CE-01 cliff top 39 m 24 February 2023 12:38")
+    assert "DUPLICATE" in reply and f"#{first['id']}" in reply
 
 
 # --- R1-R2: graceful recovery ---

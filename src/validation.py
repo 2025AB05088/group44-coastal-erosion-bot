@@ -5,7 +5,7 @@ Each rule is a function (obs, tide, history) -> flag dict or None, e.g.
 
 obs:     {"id"?: int, "station": "CE-03", "time": ISO with offset, "type": "shoreline", "value_m": 42.7}
 tide:    the result of tide.get_tide()
-history: earlier observations from db.recent_observations() (UTC times)
+history: comparable observations from db.validation_history() (UTC times)
 Station existence is checked by the dialogue manager before validation (unknown station = nothing to save).
 """
 from datetime import datetime, timedelta
@@ -75,7 +75,8 @@ def duplicate(obs, tide, history):
     for h in history:
         if (h["type"] == obs["type"] and h.get("id") != obs.get("id") and h["status"] != "DISCARDED"
                 and abs(_t(h["time"]) - t) <= DUPLICATE_WINDOW):
-            return _flag("DUPLICATE", f"A {obs['type']} reading for {obs['station']} already exists within "
+            measure = obs["type"].replace("_", " ")
+            return _flag("DUPLICATE", f"A {measure} reading for {obs['station']} already exists within "
                                       f"10 minutes (#{h['id']}, {h['value_m']} m).")
 
 
